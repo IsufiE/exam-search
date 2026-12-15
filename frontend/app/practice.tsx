@@ -1,5 +1,6 @@
 "use client";
 
+import { Clock3, ListChecks } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export type PracticeQuestion = {
@@ -12,7 +13,7 @@ type Rating = "Got it" | "Needs work" | "Retry later";
 type Entry = { question: PracticeQuestion; rating: Rating };
 type Paper = { id: string; module: string; exam: string; year: number };
 const key = "exam-search.practice.v1";
-const button = "rounded-md border border-[#8a9182] px-3 py-2 text-sm font-medium hover:bg-[#dbe2d4]";
+const button = "rounded-md border border-[#cbd7d3] px-3 py-2 text-sm font-medium hover:bg-[#e4f4ef]";
 
 function readProgress(): Record<string, Entry> {
   const value = JSON.parse(localStorage.getItem(key) || "{}");
@@ -100,10 +101,13 @@ export default function Practice({ questions, papers, url, api }: {
   }
   const seconds = Math.max(0, Math.ceil((end - now) / 1000));
   return <section className="max-w-3xl space-y-7">
-    <h1 className="text-3xl font-semibold">Practice</h1>
-    <div className="grid gap-4 border-b border-[#cbc5b4] pb-5 sm:grid-cols-2">
+    <header>
+      <h1>Practice</h1>
+      <p>Work through a paper or revisit questions you saved for revision.</p>
+    </header>
+    <div className="panel grid gap-4 sm:grid-cols-2">
       <label className="grid gap-1.5 text-sm font-medium">Module
-        <select className={button + " min-h-11 bg-[#f2eddf]"} value={module} disabled={loading || !!end}
+        <select className={button + " min-h-11 bg-[#ffffff]"} value={module} disabled={loading || !!end}
           onChange={event => {
             setModule(event.target.value); setPaperId(""); setSession([]); setIndex(0); setNotice("");
           }}>
@@ -112,26 +116,27 @@ export default function Practice({ questions, papers, url, api }: {
         </select>
       </label>
       {module && <label className="grid gap-1.5 text-sm font-medium">Past paper
-        <select className={button + " min-h-11 bg-[#f2eddf]"} value={paperId} disabled={loading || !!end}
+        <select className={button + " min-h-11 bg-[#ffffff]"} value={paperId} disabled={loading || !!end}
           onChange={event => { setPaperId(event.target.value); setNotice(""); }}>
           <option value="">Choose a paper</option>
           {modulePapers.map(p => <option key={p.id} value={p.id}>{p.year} · {p.exam}</option>)}
         </select>
       </label>}
       {module && <button type="button" disabled={!paperId || loading || !!end}
-        className="min-h-11 justify-self-start rounded-md bg-[#315a45] px-4 text-sm font-semibold text-white disabled:bg-[#d8d9cb] disabled:text-[#47554b]"
+        className="min-h-11 justify-self-start rounded-md bg-[#087b62] px-4 text-sm font-semibold text-white disabled:bg-[#e3ebe8] disabled:text-[#576b66]"
         onClick={startPaper}>{loading ? "Loading questions…" : "Practise this paper"}</button>}
     </div>
     {notice && <p role="status">{notice}</p>}
-    {question && <article className="space-y-4 rounded-lg border border-[#cbc5b4] bg-[#f2eddf] p-5">
+    {question && <article className="space-y-4 rounded-lg border border-[#dce4e1] bg-[#ffffff] p-5">
+      <progress className="practice-progress" value={index + 1} max={session.length} aria-label="Practice progress" />
       <p className="text-sm">Question {index + 1} of {session.length} · {question.module} · {question.year} {question.exam}</p>
       <h2 className="text-xl font-semibold">Q{question.question_number}</h2>
       <p className="whitespace-pre-line leading-7">{question.text}</p>
-      <a className="block underline" href={url(question.paper_id, question.page_number)} target="_blank" rel="noreferrer">View original question in PDF</a>
-      <div className="flex flex-wrap gap-2">{(["Got it","Needs work","Retry later"] as const).map(label =>
+      <a className="block text-sm font-medium text-[#08785f] underline" href={url(question.paper_id, question.page_number)} target="_blank" rel="noreferrer">View original question in PDF</a>
+      <div className="ratings flex flex-wrap gap-2">{(["Got it","Needs work","Retry later"] as const).map(label =>
         <button key={label} className={button} onClick={() => rate(label)}>{label}</button>)}</div>
     </article>}
-    {module && <section><h2 className="text-xl font-semibold">Revision queue <span className="text-base font-normal text-[#47554b]">· {queue.length} saved</span></h2>
+    {module && <section className="panel"><h2 className="flex items-center gap-2"><ListChecks size={20} />Revision queue <span className="text-base font-normal text-[#576b66]">· {queue.length} saved</span></h2>
       {queue.length === 0 && <p className="mt-2 text-sm">Questions you mark “Needs work” or “Retry later” in {module} will appear here.</p>}
       {[...new Set(queue.map(entry => entry.question.module))].sort().map(module =>
         <div key={module} className="mt-3"><h3 className="font-semibold">{module}</h3>
@@ -143,8 +148,8 @@ export default function Practice({ questions, papers, url, api }: {
           })}
         </div>)}
     </section>}
-    {module && <section className="rounded-lg border border-[#cbc5b4] bg-[#f2eddf] p-5"><h2 className="text-xl font-semibold">Timed mock</h2>
-      <p className="mt-1 text-sm text-[#47554b]">{paperId ? "Use the selected paper for a timed attempt." : "Choose a past paper above to start a timed mock."}</p>
+    {module && <section className="rounded-lg border border-[#dce4e1] bg-[#ffffff] p-5"><h2 className="flex items-center gap-2"><Clock3 size={20} />Timed mock</h2>
+      <p className="mt-1 text-sm text-[#576b66]">{paperId ? "Use the selected paper for a timed attempt." : "Choose a past paper above to start a timed mock."}</p>
       <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={event => {
         event.preventDefault(); const time = Date.now(); setNow(time); setEnd(time + Number(minutes) * 60000); setNotice("");
       }}>

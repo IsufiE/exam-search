@@ -79,7 +79,20 @@ Practise questions from a selected paper, rate how well you answered, and revisi
 
 Choose a module, exam session, and target year to see topic estimates based on earlier papers from that session. Each estimate shows the years in which the topic appeared. The predictor needs at least three earlier years of papers from the selected session to show estimates.
 
-After running a prediction, select a question number. Each topic shows how many earlier papers included it at that position, out of the earlier papers that contain that question number. The overall estimate uses questions from across those exams.
+Select **All questions** to see a possible paper layout based on the latest indexed exam, with up to three topics per question, followed by a whole-paper ranking. Open a question card or select a question number before choosing **Predict topics**. For example, CS404 January Q3 uses only Q3 subparts from earlier January papers.
+
+Both Trends and Predictor support the last 3, 5 or 10 available exam years and inclusive custom ranges. The predictor always excludes the target year and later exams.
+
+#### How the predictor is tested
+
+The predictor compares 14 approaches covering historical and recent frequencies, three- and five-exam windows, cycles, recent shifts, exponential decay and smoothing, Markov transitions, two-year rotations, gaps between appearances, regularised logistic regression and two blends. It starts with smoothed frequency, giving the last five years extra weight for question-specific predictions. After three historical tests it uses a blend weighted by past probability errors. After five tests an individual method can take over if it beats the blend on both matches and probability error.
+
+Open **Compare methods and review past predictions** to see the results. Each [rolling forecast](https://otexts.com/fpp3/tscv.html) rebuilds the topics and chooses a method using only earlier exams. Testing starts after three indexed years and skips years without a paper in the immediately preceding year. Each held-out question part can match at most one earlier topic by name or semantic similarity.
+
+- **Hits** count how many of the top five picks appeared each year, or fewer if there were fewer candidates. Question cards report the same measure for their top three picks.
+- **[Brier score](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.brier_score_loss.html)** measures average squared probability error across all candidate topics. Lower scores are better.
+
+Topic matches are automatic and can be wrong. The estimates help prioritise revision. They cannot anticipate new syllabus material, guarantee the paper layout or predict exact wording.
 
 ### Multi-Module Support
 

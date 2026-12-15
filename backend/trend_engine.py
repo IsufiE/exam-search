@@ -18,6 +18,9 @@ MIN_QUESTIONS_PER_TOPIC = 2
 # =========================================================
 
 STOP_WORDS = {
+    "answer", "answers", "illustrate", "suitable", "indicate", "indicating",
+    "different", "differ", "examples", "explaining", "represent", "shown",
+    "define", "identify", "list", "state", "marks", "details", "appropriate",
     "a",
     "about",
     "above",
@@ -534,6 +537,40 @@ def format_topic_term(
     )
 
 
+TOPIC_PATTERNS = {
+    "Named Entity Recognition": r"named[- ]entit(?:y|ies)|ner",
+    "Part-of-Speech Tagging": r"part[s -]+of[ -]+speech|pos[ -]+tag\w*",
+    "WordNet": r"wordnet",
+    "Tokenisation": r"tokeni[sz]\w*",
+    "Minimax Algorithm": r"mini[ -]?max",
+    "PageRank": r"page[ -]?rank",
+    "Sentiment Analysis": r"sentiment analysis",
+    "Coreference Resolution": r"co[ -]?reference resolution",
+    "Convolutional Neural Networks": r"convolutional (?:neural networks?|layers?)|cnns?",
+    "Backpropagation": r"back[ -]?propagation",
+    "Support Vector Machines": r"support vector machines?|svms?",
+    "Principal Component Analysis": r"principal component analysis|pca",
+}
+TOPIC_MATCHERS = {
+    name: re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE)
+    for name, pattern in TOPIC_PATTERNS.items()
+}
+
+
+def canonical_topic(questions):
+    counts = Counter(
+        name for question in questions
+        for name, pattern in TOPIC_MATCHERS.items()
+        if pattern.search(question["text"])
+    )
+    if not counts:
+        return None
+    name, count = counts.most_common(1)[0]
+    if count * 2 > len(questions) and list(counts.values()).count(count) == 1:
+        return name
+    return None
+
+
 def generate_topic_label(
     questions,
 ):
@@ -545,6 +582,19 @@ def generate_topic_label(
     number_of_questions = len(
         questions
     )
+
+    # Keep common technical phrases intact when exam instructions dominate
+    # the phrase counts. These labels do not change cluster membership.
+    expressions = {
+        "K-Nearest Neighbours": r"\b(?:knn|k[-\s]+nearest\s+neighbou?rs?)\b",
+        "Attention Mechanisms": r"\b(?:self[- ]?)?attention\b",
+        "Constituency and Dependency Parsing": r"\b(?:constituency|dependency)\s+pars\w*",
+        "Hidden Markov Models": r"\b(?:hidden\s+markov|hmms?)\b",
+        "Large Language Models": r"\b(?:large\s+language\s+models?|llms?)\b",
+    }
+    for label, pattern in expressions.items():
+        if sum(bool(re.search(pattern, q["text"], re.I)) for q in questions) > number_of_questions / 2:
+            return label
 
     phrase_frequency = Counter()
     phrase_document_frequency = Counter()
@@ -660,14 +710,14 @@ def generate_topic_label(
             phrase_words
         )
 
-        if len(selected_terms) == 2:
+        if len(selected_terms) == 1:
             break
 
     # -----------------------------------------------------
     # Fall back to technical words
     # -----------------------------------------------------
 
-    if len(selected_terms) < 2:
+    if not selected_terms:
 
         word_scores = []
 
@@ -729,11 +779,11 @@ def generate_topic_label(
                 word
             )
 
-            if len(selected_terms) == 3:
+            if len(selected_terms) == 2:
                 break
 
     if not selected_terms:
-        return "Recurring Topic"
+        return "Other questions"
 
     return " / ".join(
         format_topic_term(
@@ -923,9 +973,22 @@ def analyse_topics(
             similarity_threshold,
     )
 
+    # Combine clusters with the same unambiguous concept before counting years.
+    grouped = {}
+    for index, cluster in enumerate(clusters):
+        name = canonical_topic(cluster["questions"])
+        key = name or index
+        if key in grouped:
+            target = grouped[key]
+            target["questions"].extend(cluster["questions"])
+            target["embeddings"].extend(cluster["embeddings"])
+            target["centroid"] = calculate_centroid(target["embeddings"])
+        else:
+            grouped[key] = cluster
+
     topics = []
 
-    for cluster in clusters:
+    for key, cluster in grouped.items():
 
         cluster_questions_list = (
             cluster[
@@ -958,9 +1021,7 @@ def analyse_topics(
         ):
             continue
 
-        label = generate_topic_label(
-            cluster_questions_list
-        )
+        label = key if isinstance(key, str) else generate_topic_label(cluster_questions_list)
 
         cohesion = (
             calculate_cluster_cohesion(

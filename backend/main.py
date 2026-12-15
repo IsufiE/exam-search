@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from forecast_engine import forecast_topics
+from forecast_engine import forecast_paper, forecast_topics
 from pdf_parser import OcrUnavailableError, extract_text_from_pdf
 from question_parser import split_into_questions
 from search_engine import (
@@ -1427,14 +1427,16 @@ def get_module_trends(
     similarity_threshold: float = 0.62,
     exam: str | None = None,
     before_year: int | None = None,
+    start_year: int | None = None,
+    end_year: int | None = None,
     forecast: bool = False,
     question_number: str | None = None,
 ):
 
     if forecast and (not exam or before_year is None):
         raise HTTPException(400, "Forecasts require an exam session and target year")
-    if forecast and question_number:
-        raise HTTPException(400, "Question positions filter historical trends only")
+    if start_year and end_year and start_year > end_year:
+        raise HTTPException(400, "Start year must be at or before end year")
 
     normalized_module = (
         module
@@ -1499,6 +1501,8 @@ def get_module_trends(
 
             WHERE p.module = :module
               AND (:exam IS NULL OR p.exam = :exam COLLATE NOCASE)
+              AND (:start_year IS NULL OR p.year >= :start_year)
+              AND (:end_year IS NULL OR p.year <= :end_year)
               AND (:before_year IS NULL OR p.year < :before_year)
               AND (:question_number IS NULL OR mq.question_number = :question_number)
 
@@ -1514,6 +1518,8 @@ def get_module_trends(
                 "module": normalized_module,
                 "exam": exam,
                 "before_year": before_year,
+                "start_year": start_year,
+                "end_year": end_year,
                 "question_number": question_number,
             },
         ).fetchall()
@@ -1555,7 +1561,7 @@ def get_module_trends(
                 )
             )
 
-        question_number = (
+        display_question_number = (
             format_question_number(
                 row[
                     "question_number"
@@ -1592,7 +1598,7 @@ def get_module_trends(
                     ],
 
                 "question_number":
-                    question_number,
+                    display_question_number,
 
                 "page_number":
                     row[
@@ -1632,12 +1638,19 @@ def get_module_trends(
     forecast_summary = {}
     if forecast and before_year is not None:
         topics, backtest = forecast_topics(
-            questions, topics, before_year, minimum_years, similarity_threshold
+            questions, topics, before_year, minimum_years, similarity_threshold,
+            weight_recent=bool(question_number),
         )
         forecast_summary = {"backtest": backtest}
+        if not question_number and len(all_years) >= 3:
+            forecast_summary["outline"] = forecast_paper(
+                questions, before_year, minimum_years, similarity_threshold
+            )
 
     return {
         **forecast_summary,
+        "question_number": question_number,
+        "papers_analysed": len({question["paper_id"] for question in questions}),
         "module":
             normalized_module,
 
@@ -1681,7 +1694,13 @@ def get_repeated_questions(
     limit: int = 20,
     different_years_only: bool = True,
     question_number: str | None = None,
+    exam: str | None = None,
+    start_year: int | None = None,
+    end_year: int | None = None,
 ):
+
+    if start_year and end_year and start_year > end_year:
+        raise HTTPException(400, "Start year must be at or before end year")
 
     normalized_module = (
         module
@@ -1752,8 +1771,11 @@ def get_repeated_questions(
                 ON mq.paper_id =
                    p.id
 
-            WHERE p.module = ?
-              AND (? IS NULL OR mq.question_number = ?)
+            WHERE p.module = :module
+              AND (:question_number IS NULL OR mq.question_number = :question_number)
+              AND (:exam IS NULL OR p.exam = :exam COLLATE NOCASE)
+              AND (:start_year IS NULL OR p.year >= :start_year)
+              AND (:end_year IS NULL OR p.year <= :end_year)
 
             ORDER BY
                 p.year DESC,
@@ -1764,11 +1786,13 @@ def get_repeated_questions(
                 ) ASC,
                 sq.label ASC
             """,
-            (
-                normalized_module,
-                question_number,
-                question_number,
-            ),
+            {
+                "module": normalized_module,
+                "question_number": question_number,
+                "exam": exam,
+                "start_year": start_year,
+                "end_year": end_year,
+            },
         ).fetchall()
 
     if not rows:

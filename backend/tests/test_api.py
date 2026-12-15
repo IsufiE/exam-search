@@ -984,3 +984,22 @@ def test_delete_unknown_paper_returns_404(
     )
 
     assert response.status_code == 404
+
+
+def test_forecast_filters_position_before_grouping_and_respects_year_bounds(client, seed_questions):
+    seed_questions()
+    params = {"exam": "Spring", "forecast": True, "before_year": 2026,
+              "question_number": "1", "start_year": 2024, "end_year": 2025}
+    response = client.get("/trends/TEST100", params=params)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["question_number"] == "1"
+    assert data["questions_analysed"] == data["papers_analysed"] == 2
+    assert data["topics"]
+    assert all(q["question_number"] == "1(a)" for topic in data["topics"] for q in topic["questions"])
+
+    for path in ("/trends/TEST100", "/repeated-questions/TEST100"):
+        limited = client.get(path, params={**params, "start_year": 2025})
+        assert limited.json()["questions_analysed"] == 1
+        assert client.get(path, params={**params, "start_year": 2026}).status_code == 400
+    assert client.get("/trends/TEST100", params={**params, "before_year": 2025}).json()["papers_years"] == [2024]
