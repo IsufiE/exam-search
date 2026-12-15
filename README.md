@@ -2,7 +2,9 @@
 
 Exam Search is a study workspace for university past papers. Upload exam PDFs, search by topic or question, and jump to the relevant page in the original paper. Use recurring topics to guide revision, or choose a whole paper for a timed mock.
 
-![Exam Trends filtered to CS404 Question 3, showing topics for January and Repeat papers across exam years](docs/images/cs404-q3-trends.jpg)
+![CS404 January 2027 forecast showing three topic estimates for each of Q1 to Q4 and historical match counts](docs/images/cs404-january-2027.jpg)
+
+*The [Exam Predictor](#exam-predictor) uses 18 earlier January papers to suggest topics for each question in CS404's January 2027 exam. The layout follows the 2026 paper and may change.*
 
 ## Features
 
@@ -22,6 +24,8 @@ The parser supports multiple exam-paper formats rather than relying on one fixed
 ### Semantic Exam Search
 
 Search past exam questions using natural language.
+
+![Question search workspace with module, year, exam and question number filters above the module library](docs/images/current-search.jpg)
 
 Search combines:
 
@@ -51,11 +55,9 @@ For each recurring topic, the application displays:
 
 ### Topic Frequency Dashboard
 
-The trend dashboard provides a topic-by-year frequency matrix.
+The heatmap shows how many question parts covered each topic in each year. Select a count to inspect those questions. In this example, Named Entity Recognition appeared in CS404 Q3 in all five January papers from 2022 to 2026.
 
-This makes it possible to quickly see which topics have appeared repeatedly and how their frequency has changed across exam years.
-
-Individual cells can be selected to inspect the questions responsible for that topic/year combination.
+![CS404 Q3 heatmap comparing topic counts across the January exams from 2022 to 2026](docs/images/cs404-q3-trends.jpg)
 
 ### Similar Past Questions
 
@@ -80,6 +82,8 @@ Practise questions from a selected paper, rate how well you answered, and revisi
 Choose a module, exam session, and target year to see topic estimates based on earlier papers from that session. Each estimate shows the years in which the topic appeared. The predictor needs at least three earlier years of papers from the selected session to show estimates.
 
 Select **All questions** to see a possible paper layout based on the latest indexed exam, with up to three topics per question, followed by a whole-paper ranking. Open a question card or select a question number before choosing **Predict topics**. For example, CS404 January Q3 uses only Q3 subparts from earlier January papers.
+
+![CS404 January 2027 Q3 forecast with historical performance and top estimates for Named Entity Recognition, WordNet and Tokenisation](docs/images/cs404-q3-predictions.jpg)
 
 Both Trends and Predictor support the last 3, 5 or 10 available exam years and inclusive custom ranges. The predictor always excludes the target year and later exams.
 
@@ -225,10 +229,10 @@ exam-search/
 ├── docs/
 │   └── images/
 │       ├── architecture.png
-│       ├── search-results.png
-│       ├── trends.png
-│       ├── topic-frequency.png
-│       └── similar-questions.png
+│       ├── cs404-january-2027.jpg
+│       ├── cs404-q3-predictions.jpg
+│       ├── cs404-q3-trends.jpg
+│       └── current-search.jpg
 │
 ├── storage/
 ├── papers.db
