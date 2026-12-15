@@ -10,6 +10,7 @@ type Paper = {
   year: number;
   exam: string;
   original_filename: string;
+  question_numbers?: string[];
 };
 
 type SearchResult = {
@@ -117,6 +118,73 @@ const uploadExams = [
   "Repeat",
 ];
 
+function mainQuestionNumber(number: string) {
+  return number.split("(", 1)[0].trim();
+}
+
+function questionNumbers(papers: Paper[], module: string) {
+  return [...new Set(papers.filter((paper) => paper.module === module)
+    .flatMap((paper) => paper.question_numbers ?? []))]
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+function QuestionNumberSelect({ numbers, value, onChange, disabled }: {
+  numbers: string[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className="grid gap-1.5 text-sm font-medium">
+      Question number
+      <select value={value} onChange={(event) => onChange(event.target.value)}
+        disabled={disabled || numbers.length === 0}
+        className="min-h-11 rounded-md border border-[#8a9182] bg-[#f2eddf] px-3 text-base disabled:opacity-60">
+        <option value="">All questions</option>
+        {numbers.map((number) => <option key={number} value={number}>Q{number}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function TopicQuestionPositions({ questions }: { questions: TrendQuestion[] }) {
+  const papers = new Map<string, {
+    year: number;
+    exam: string;
+    positions: Set<string>;
+  }>();
+
+  for (const question of questions) {
+    let paper = papers.get(question.paper_id);
+    if (!paper) {
+      paper = { year: question.year, exam: question.exam, positions: new Set() };
+      papers.set(question.paper_id, paper);
+    }
+
+    // The API formats subparts as 2(a), 2(b), and so on.
+    paper.positions.add(mainQuestionNumber(question.question_number));
+  }
+
+  const appearances = [...papers].sort(([, a], [, b]) =>
+    b.year - a.year || a.exam.localeCompare(b.exam),
+  );
+
+  return (
+    <div className="mb-3">
+      <p className="text-sm font-semibold">Question positions in past papers</p>
+      <ul className="mt-2 flex flex-wrap gap-2 text-sm text-[#39493e]">
+        {appearances.map(([paperId, paper]) => (
+          <li key={paperId} className="rounded-md border border-[#cbc5b4] px-2.5 py-1">
+            {paper.year} {paper.exam} · {[...paper.positions]
+              .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+              .map((position) => `Q${position}`).join(", ")}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function Home() {
   // =========================================================
   // Upload state
@@ -169,6 +237,8 @@ export default function Home() {
   const [selectedModule, setSelectedModule] = useState("");
   const [selectedYear, setSelectedYear] = useState("");
   const [selectedExam, setSelectedExam] = useState("");
+  const [searchPosition, setSearchPosition] = useState("");
+  const [browsingQuestions, setBrowsingQuestions] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -184,6 +254,7 @@ export default function Home() {
 
   const [predictionModule, setPredictionModule] = useState("");
   const [predictionExam, setPredictionExam] = useState("");
+  const [predictionPosition, setPredictionPosition] = useState("");
   const [predictionYear, setPredictionYear] = useState(() => String(new Date().getFullYear() + 1));
   const [prediction, setPrediction] = useState<PredictionResult | null>(null);
   const [predictionError, setPredictionError] = useState("");
@@ -199,6 +270,14 @@ export default function Home() {
   }
 
   const [trendModule, setTrendModule] = useState("");
+  const [trendPosition, setTrendPosition] = useState("");
+  const predictionPapers = papers.filter((paper) =>
+    paper.module === predictionModule && paper.exam === predictionExam &&
+    paper.year < Number(predictionYear),
+  );
+  const predictionPositionPaperCount = predictionPapers.filter((paper) =>
+    paper.question_numbers?.includes(predictionPosition),
+  ).length;
 
   const [trendData, setTrendData] =
     useState<TrendResponse | null>(null);
@@ -367,6 +446,7 @@ export default function Home() {
       setSelectedModule("");
       setSelectedYear("");
       setSelectedExam("");
+      setSearchPosition("");
       setSearchResults([]);
       setSearchMessage("");
     }
@@ -376,6 +456,7 @@ export default function Home() {
       !availableModules.includes(trendModule)
     ) {
       setTrendModule("");
+      setTrendPosition("");
       setTrendData(null);
       setTrendMessage("");
 
@@ -550,13 +631,15 @@ export default function Home() {
       return;
     }
 
-    if (!searchQuery.trim()) {
+    if (!searchQuery.trim() && !searchPosition) {
       setSearchMessage("Paste a question first.");
       return;
     }
 
     try {
+      const browse = !searchQuery.trim();
       setSearching(true);
+      setBrowsingQuestions(browse);
       setSearchMessage("");
       setSearchResults([]);
 
@@ -574,7 +657,8 @@ export default function Home() {
               ? Number(selectedYear)
               : null,
             exam: selectedExam || null,
-            limit: 10,
+            question_number: searchPosition || null,
+            limit: browse ? null : 10,
             min_score: 0.35,
           }),
         }
@@ -592,7 +676,7 @@ export default function Home() {
 
       if (data.length === 0) {
         setSearchMessage(
-          "No sufficiently relevant questions found for these filters."
+          browse ? "No questions found for these filters." : "No sufficiently relevant questions found for these filters."
         );
       }
     } catch (error) {
@@ -660,6 +744,12 @@ export default function Home() {
       setSimilarQuestionsData(null);
       setSimilarQuestionsMessage("");
 
+      const params = new URLSearchParams();
+      if (trendPosition) {
+        params.set("question_number", trendPosition);
+        params.set("minimum_years", "1");
+      }
+
       const [
         trendsResponse,
         similarResponse,
@@ -667,12 +757,12 @@ export default function Home() {
         fetch(
           `${API}/trends/${encodeURIComponent(
             trendModule
-          )}`
+          )}?${params}`
         ),
         fetch(
           `${API}/repeated-questions/${encodeURIComponent(
             trendModule
-          )}`
+          )}?${params}`
         ),
       ]);
 
@@ -829,6 +919,7 @@ export default function Home() {
                     setSelectedModule(event.target.value);
                     setSelectedYear("");
                     setSelectedExam("");
+                    setSearchPosition("");
                     setSearchResults([]);
                     setSearchMessage("");
                   }}
@@ -850,7 +941,7 @@ export default function Home() {
 
               {/* Year and exam */}
 
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="mt-4 grid items-end gap-4 md:grid-cols-3">
 
                 <div>
 
@@ -915,6 +1006,13 @@ export default function Home() {
 
                 </div>
 
+                <QuestionNumberSelect numbers={questionNumbers(papers, selectedModule)}
+                  value={searchPosition} disabled={searching} onChange={(value) => {
+                    setSearchPosition(value);
+                    setSearchResults([]);
+                    setSearchMessage("");
+                  }} />
+
               </div>
 
               {/* Search query */}
@@ -924,7 +1022,7 @@ export default function Home() {
                 <div className="mb-2 flex items-center justify-between gap-4">
 
                   <label htmlFor="search-query" className="text-sm font-medium text-[#39493e]">
-                    Question or concept
+                    Question or concept{searchPosition && " (optional)"}
                   </label>
 
                 </div>
@@ -947,14 +1045,16 @@ export default function Home() {
                   onClick={handleSearch}
                   disabled={
                     searching ||
-                    !searchQuery.trim() ||
+                    (!searchQuery.trim() && !searchPosition) ||
                     !selectedModule
                   }
                   className="inline-flex items-center justify-center rounded-xl bg-[#315a45] px-5 py-3 font-semibold text-white transition hover:bg-[#234532] disabled:cursor-not-allowed disabled:bg-[#d8d9cb] disabled:text-[#47554b]"
                 >
                   {searching
                     ? "Searching..."
-                    : "Find similar questions"}
+                    : searchPosition && !searchQuery.trim()
+                      ? `Show Q${searchPosition} questions`
+                      : "Find similar questions"}
                 </button>
 
               </div>
@@ -981,7 +1081,7 @@ export default function Home() {
                       </p>
 
                       <h3 className="mt-2 text-xl font-semibold">
-                        Most relevant questions
+                        {browsingQuestions ? "Questions by exam year" : "Most relevant questions"}
                       </h3>
                     </div>
 
@@ -1019,9 +1119,9 @@ export default function Home() {
                               #{index + 1}
                             </span>
 
-                            <span className="rounded-full border border-[#cbc5b4] bg-[#f2eddf] px-3 py-1 text-xs font-medium text-[#39493e]">
+                            {!browsingQuestions && <span className="rounded-full border border-[#cbc5b4] bg-[#f2eddf] px-3 py-1 text-xs font-medium text-[#39493e]">
                               {relevance}% relevance
-                            </span>
+                            </span>}
 
                             {result.page_number && (
                               <span className="rounded-full border border-[#cbc5b4] bg-[#f2eddf] px-3 py-1 text-xs text-[#47554b]">
@@ -1104,6 +1204,7 @@ export default function Home() {
                   disabled={loadingTrends}
                   onChange={(event) => {
                     setTrendModule(event.target.value);
+                    setTrendPosition("");
                     setTrendData(null);
                     setTrendMessage("");
                     setSimilarQuestionsData(null);
@@ -1117,6 +1218,14 @@ export default function Home() {
                   ))}
                 </select>
               </label>
+              <QuestionNumberSelect numbers={questionNumbers(papers, trendModule)}
+                value={trendPosition} disabled={loadingTrends} onChange={(value) => {
+                  setTrendPosition(value);
+                  setTrendData(null);
+                  setTrendMessage("");
+                  setSimilarQuestionsData(null);
+                  setSimilarQuestionsMessage("");
+                }} />
               <button
                 type="submit"
                 disabled={loadingTrends || !trendModule}
@@ -1135,7 +1244,7 @@ export default function Home() {
             {trendData && (
               <div className="mt-7 space-y-9">
                 <p className="text-sm leading-6 text-[#47554b]">
-                  <strong className="font-semibold text-[#212d27]">{trendData.module}</strong>
+                  <strong className="font-semibold text-[#212d27]">{trendData.module}{trendPosition && ` · Q${trendPosition}`}</strong>
                   {" · "}{trendData.questions_analysed} questions from {trendData.years_analysed}{" "}
                   {trendData.years_analysed === 1 ? "exam year" : "exam years"}
                   {trendData.papers_years.length > 0 && (
@@ -1143,13 +1252,40 @@ export default function Home() {
                   )}
                 </p>
 
+                {trendPosition && (
+                  <section aria-labelledby="topics-by-paper-title">
+                    <h2 id="topics-by-paper-title" className="text-xl font-semibold">Q{trendPosition} topics by paper</h2>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                      {papers.filter((paper) => paper.module === trendData.module &&
+                        paper.question_numbers?.includes(trendPosition)).map((paper) => (
+                        <article key={paper.id} className="rounded-lg border border-[#cbc5b4] bg-[#f2eddf] p-4">
+                          <h3 className="font-semibold">{paper.year} {paper.exam}</h3>
+                          <ul className="mt-2 space-y-1 text-sm">
+                            {trendData.topics.map((topic) => {
+                              const question = topic.questions.find((item) => item.paper_id === paper.id);
+                              return question && (
+                                <li key={topic.id}>
+                                  <a href={getPaperUrl(paper.id, question.page_number)} target="_blank" rel="noreferrer"
+                                    className="text-[#315a45] underline underline-offset-4">
+                                    {topic.topic}
+                                  </a>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {trendData.topics.length > 0 && (
                   <section aria-labelledby="recurring-topics-title">
                     <h2 id="recurring-topics-title" className="text-xl font-semibold">
-                      Topics that come up most
+                      {trendPosition ? `Topics across Q${trendPosition} papers` : "Topics that come up most"}
                     </h2>
                     <p className="mb-4 mt-1 text-sm leading-6 text-[#47554b]">
-                      Each bar shows how many of the exam years included the topic. Open a topic to see its questions by year.
+                      Each bar shows how many of the exam years included the topic. Open a topic to see its question positions and subparts by year.
                     </p>
                     <div className="divide-y divide-[#cbc5b4] overflow-hidden rounded-lg border border-[#cbc5b4] bg-[#f2eddf]">
                       {[...trendData.topics]
@@ -1172,6 +1308,7 @@ export default function Home() {
                               </span>
                             </summary>
                             <div className="border-t border-[#cbc5b4] px-4 pb-4 pt-3 sm:px-6">
+                              <TopicQuestionPositions questions={topic.questions} />
                               {practiceButton(topic.questions, trendData.module, topic.topic, "Practise this topic")}
                               {[...topic.years].sort((a, b) => b - a).map((year) => (
                                 <div key={year} className="mt-3 first:mt-0">
@@ -1261,6 +1398,7 @@ export default function Home() {
                   onChange={(event) => {
                     setPredictionModule(event.target.value);
                     setPredictionExam("");
+                    setPredictionPosition("");
                     clearPrediction();
                   }}
                   className="min-h-11 rounded-md border border-[#8a9182] bg-[#f2eddf] px-3 text-base">
@@ -1273,6 +1411,7 @@ export default function Home() {
                 <select required value={predictionExam} disabled={predicting || !predictionModule}
                   onChange={(event) => {
                     setPredictionExam(event.target.value);
+                    setPredictionPosition("");
                     clearPrediction();
                   }}
                   className="min-h-11 rounded-md border border-[#8a9182] bg-[#f2eddf] px-3 text-base">
@@ -1286,6 +1425,7 @@ export default function Home() {
                   disabled={predicting}
                   onChange={(event) => {
                     setPredictionYear(event.target.value);
+                    setPredictionPosition("");
                     clearPrediction();
                   }}
                   className="min-h-11 w-full rounded-md border border-[#8a9182] bg-[#f2eddf] px-3 text-base" />
@@ -1324,6 +1464,10 @@ export default function Home() {
                       {prediction.backtest.method !== "frequency" &&
                         ` Adding ${prediction.backtest.method === "cycle" ? "cycle timing" : "recent shifts"} improved that to ${prediction.backtest.selected_hits} matches and is used in this ranking.`}
                     </p>
+                    <div className="mb-4 max-w-xs">
+                      <QuestionNumberSelect numbers={questionNumbers(predictionPapers, prediction.module)}
+                        value={predictionPosition} onChange={setPredictionPosition} />
+                    </div>
                     <div className="divide-y divide-[#cbc5b4] rounded-lg border border-[#cbc5b4] bg-[#f2eddf]">
                       {prediction.topics.map((topic) => (
                         <details key={topic.id} className="group">
@@ -1334,12 +1478,17 @@ export default function Home() {
                             </span>
                             <span className="text-sm tabular-nums text-[#47554b]">
                               {Math.round(topic.estimate * 100)}% estimate · {topic.years.length} of {prediction.years_analysed} years
+                              {predictionPosition && (
+                                <span className="block">
+                                  Q{predictionPosition} in {new Set(topic.questions.filter((question) =>
+                                    mainQuestionNumber(question.question_number) === predictionPosition,
+                                  ).map((question) => question.paper_id)).size} of {predictionPositionPaperCount} earlier papers
+                                </span>
+                              )}
                             </span>
                           </summary>
                           <div className="border-t border-[#cbc5b4] px-4 pb-4 pt-3">
-                            <p className="text-sm text-[#47554b]">
-                              Seen in {[...topic.years].sort((a, b) => a - b).join(", ")}.
-                            </p>
+                            <TopicQuestionPositions questions={topic.questions} />
                             {(topic.cycle_years || topic.recent_shift !== 0) && (
                               <p className="mt-2 text-sm text-[#47554b]">
                                 {topic.cycle_years && `Possible ${topic.cycle_years}-year cycle${topic.cycle_due ? " aligned with the target year" : ""}. `}

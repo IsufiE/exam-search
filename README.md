@@ -32,9 +32,13 @@ Search combines:
 
 This allows a query to find relevant questions even when the wording differs from the original exam question.
 
+To focus on a position in the paper, select a module and a question number such as **CS404 → Q3**. Search within that position by entering a concept, or leave the query blank to browse every indexed Q3 subpart by exam year.
+
 ### Recurring Topic Analysis
 
 Exam Search groups semantically related questions from different exam years to identify topics that appear repeatedly.
+
+Select a question number to see what that position covered in each year and exam session, including topics that appeared once. Each topic links to a matching question in the original PDF. Open a topic in the trends list to see which positions it occupied across past papers.
 
 For each recurring topic, the application displays:
 
@@ -74,6 +78,8 @@ Practise questions from a selected paper, rate how well you answered, and revisi
 ### Exam Predictor
 
 Choose a module, exam session, and target year to see topic estimates based on earlier papers from that session. Each estimate shows the years in which the topic appeared. The predictor needs at least three earlier years of papers from the selected session to show estimates.
+
+After running a prediction, select a question number. Each topic shows how many earlier papers included it at that position, out of the earlier papers that contain that question number. The overall estimate uses questions from across those exams.
 
 ### Multi-Module Support
 

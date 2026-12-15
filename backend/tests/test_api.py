@@ -391,7 +391,8 @@ def test_trends_endpoint_returns_analysis(
         "analyse_topics",
         lambda questions,
                minimum_years,
-               similarity_threshold:
+               similarity_threshold,
+               include_single_questions:
             expected_topics,
     )
 
@@ -432,6 +433,32 @@ def test_trends_endpoint_returns_analysis(
         ==
         expected_topics
     )
+
+
+def test_question_position_filters_search_and_trends(client, seed_questions, monkeypatch):
+    seed_questions()
+    monkeypatch.setattr(main, "embed_text", lambda _: [1.0, 0.0])
+
+    papers = {paper["id"]: paper for paper in client.get("/papers").json()}
+    assert set(papers["paper-new"]["question_numbers"]) == {"1", "2"}
+    assert papers["paper-old"]["question_numbers"] == ["1"]
+
+    for query in ("", "semantic search"):
+        response = client.post("/search", json={
+            "module": "TEST100", "query": query, "question_number": "1", "limit": None,
+        })
+        assert response.status_code == 200
+        assert {item["id"] for item in response.json()} == {"sub-new-1", "sub-old-1"}
+
+    response = client.get("/trends/TEST100", params={"question_number": "2", "minimum_years": 1})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["papers_years"] == [2025]
+    assert [item["question_number"] for topic in data["topics"] for item in topic["questions"]] == ["2(a)"]
+
+    response = client.get("/repeated-questions/TEST100", params={"question_number": "2"})
+    assert response.status_code == 200
+    assert response.json()["questions_analysed"] == 1
 
 
 def test_forecast_uses_only_earlier_papers_in_selected_session(

@@ -911,6 +911,7 @@ def analyse_topics(
     minimum_years: int = 2,
     similarity_threshold:
         float = TOPIC_SIMILARITY_THRESHOLD,
+    include_single_questions: bool = False,
 ):
 
     if not questions:
@@ -937,7 +938,7 @@ def analyse_topics(
                 cluster_questions_list
             )
             <
-            MIN_QUESTIONS_PER_TOPIC
+            (1 if include_single_questions else MIN_QUESTIONS_PER_TOPIC)
         ):
             continue
 

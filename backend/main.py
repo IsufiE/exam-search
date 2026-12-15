@@ -445,8 +445,9 @@ class SearchRequest(BaseModel):
 
     year: int | None = None
     exam: str | None = None
+    question_number: str | None = None
 
-    limit: int = 10
+    limit: int | None = 10
     min_score: float = 0.35
 
 
@@ -497,11 +498,17 @@ def get_papers():
                 exam ASC
             """
         ).fetchall()
+        positions = {}
+        for row in connection.execute(
+            """
+            SELECT DISTINCT mq.paper_id, mq.question_number
+            FROM main_questions mq
+            JOIN sub_questions sq ON sq.main_question_id = mq.id
+            """
+        ):
+            positions.setdefault(row["paper_id"], []).append(row["question_number"])
 
-    return [
-        dict(row)
-        for row in rows
-    ]
+    return [dict(row, question_numbers=positions.get(row["id"], [])) for row in rows]
 
 
 # =========================================================
@@ -1195,7 +1202,10 @@ def search_questions(
     request: SearchRequest,
 ):
 
-    if not request.query.strip():
+    query = request.query.strip()
+    position = request.question_number
+    limit = request.limit if request.limit is not None or not query else 10
+    if not query and not position:
 
         raise HTTPException(
             status_code=400,
@@ -1210,7 +1220,7 @@ def search_questions(
             detail="Module is required",
         )
 
-    if request.limit < 1:
+    if limit is not None and limit < 1:
 
         raise HTTPException(
             status_code=400,
@@ -1230,9 +1240,7 @@ def search_questions(
         else None
     )
 
-    query_embedding = embed_text(
-        request.query
-    )
+    query_embedding = embed_text(query) if query else None
 
     sql_query = """
         SELECT
@@ -1286,6 +1294,16 @@ def search_questions(
             normalized_exam
         )
 
+    if position:
+        sql_query += " AND mq.question_number = ?"
+        params.append(position)
+
+    if query_embedding is None:
+        sql_query += " ORDER BY p.year DESC, p.exam, p.id, sq.label"
+        if limit is not None:
+            sql_query += " LIMIT ?"
+            params.append(limit)
+
     with get_database() as connection:
 
         rows = connection.execute(
@@ -1297,7 +1315,9 @@ def search_questions(
 
     for row in rows:
 
-        if row["embedding"]:
+        if query_embedding is None:
+            question_embedding = None
+        elif row["embedding"]:
 
             question_embedding = (
                 embedding_from_json(
@@ -1314,14 +1334,12 @@ def search_questions(
             )
 
         semantic_score = (
-            cosine_similarity(
-                query_embedding,
-                question_embedding,
-            )
+            cosine_similarity(query_embedding, question_embedding)
+            if query_embedding is not None else 0.0
         )
 
         if (
-            semantic_score
+            query_embedding is not None and semantic_score
             <
             request.min_score
         ):
@@ -1394,7 +1412,7 @@ def search_questions(
     )
 
     return results[
-        :request.limit
+        :limit
     ]
 
 
@@ -1410,10 +1428,13 @@ def get_module_trends(
     exam: str | None = None,
     before_year: int | None = None,
     forecast: bool = False,
+    question_number: str | None = None,
 ):
 
     if forecast and (not exam or before_year is None):
         raise HTTPException(400, "Forecasts require an exam session and target year")
+    if forecast and question_number:
+        raise HTTPException(400, "Question positions filter historical trends only")
 
     normalized_module = (
         module
@@ -1479,6 +1500,7 @@ def get_module_trends(
             WHERE p.module = :module
               AND (:exam IS NULL OR p.exam = :exam COLLATE NOCASE)
               AND (:before_year IS NULL OR p.year < :before_year)
+              AND (:question_number IS NULL OR mq.question_number = :question_number)
 
             ORDER BY
                 p.year DESC,
@@ -1492,6 +1514,7 @@ def get_module_trends(
                 "module": normalized_module,
                 "exam": exam,
                 "before_year": before_year,
+                "question_number": question_number,
             },
         ).fetchall()
 
@@ -1502,6 +1525,8 @@ def get_module_trends(
             detail=(
                 "No earlier indexed papers match this module and session."
                 if exam is not None or before_year is not None
+                else f"No Q{question_number} questions found for {normalized_module}"
+                if question_number
                 else f"No exam questions found for {normalized_module}"
             ),
         )
@@ -1590,6 +1615,7 @@ def get_module_trends(
             minimum_years,
         similarity_threshold=
             similarity_threshold,
+        include_single_questions=bool(question_number),
     )
 
     all_years = sorted(
@@ -1654,6 +1680,7 @@ def get_repeated_questions(
     similarity_threshold: float = 0.72,
     limit: int = 20,
     different_years_only: bool = True,
+    question_number: str | None = None,
 ):
 
     normalized_module = (
@@ -1726,6 +1753,7 @@ def get_repeated_questions(
                    p.id
 
             WHERE p.module = ?
+              AND (? IS NULL OR mq.question_number = ?)
 
             ORDER BY
                 p.year DESC,
@@ -1738,6 +1766,8 @@ def get_repeated_questions(
             """,
             (
                 normalized_module,
+                question_number,
+                question_number,
             ),
         ).fetchall()
 
