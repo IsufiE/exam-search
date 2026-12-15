@@ -2,7 +2,7 @@
 
 Exam Search is a study workspace for university past papers. Upload exam PDFs, search by topic or question, and jump to the relevant page in the original paper. Use recurring topics to guide revision, or choose a whole paper for a timed mock.
 
-![Current Exam Search interface with 10 matches for a convolutional neural network search in CS401](docs/images/current-search.jpg)
+![Exam Trends filtered to CS404 Question 3, showing topics for January and Repeat papers across exam years](docs/images/cs404-q3-trends.jpg)
 
 ## Features
 
