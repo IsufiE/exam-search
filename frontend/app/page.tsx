@@ -5,13 +5,14 @@ import {
   type TrendQuestion, type TrendResponse, type TrendTopic,
 } from "./analysis-controls";
 import {
-  ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronRight,
+  LayoutDashboard, ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronRight,
   FileStack, FileUp, Folder, GraduationCap, Library, Menu, Plus, Search,
   Sparkles, X, RotateCcw, NotebookText, BookOpenCheck,
 } from "lucide-react";
 import { ForecastReview, PaperOutline, type Backtest, type PaperSection } from "./forecast-review";
 import { FindNotes, NotesLibrary } from "./study-notes";
 import { QuickJump, ModuleFolder } from "./workspace-tools";
+import Studio, {Theme} from "./studio";
 import StudyCentre from "./study-centre";
 import RevisionPlan from "./revision-plan";
 import Practice, { type PracticeQuestion } from "./practice";
@@ -68,7 +69,7 @@ type SimilarQuestionsResponse = {
   matches: SimilarQuestionMatch[];
 };
 
-type MainView = "study" | "notes" | "practice" | "search" | "trends" | "predictor" | "library" | "upload";
+type MainView = "dashboard" | "study" | "notes" | "practice" | "search" | "trends" | "predictor" | "library" | "upload";
 
 type PredictionResult = Omit<TrendResponse, "topics"> & {
   topics: (TrendTopic & {
@@ -84,6 +85,7 @@ type PredictionResult = Omit<TrendResponse, "topics"> & {
 };
 
 const views = [
+  ["dashboard", "Dashboard", LayoutDashboard],
   ["search", "Question search", Search],
   ["trends", "Exam trends", ChartNoAxesCombined],
   ["predictor", "Exam predictor", Sparkles],
@@ -941,6 +943,7 @@ export default function Home() {
           <button type="button" className="brand" onClick={() => navigate("search")}>
             <span><BookOpen size={23} strokeWidth={2.2} /></span>Exam Search
           </button>
+          <Theme/>
           <QuickJump views={views} modules={availableModules} navigate={navigate} openModule={openModule}/>
           <button className="menu-toggle" aria-label="Toggle navigation" aria-expanded={menuOpen}
             aria-controls="app-navigation" onClick={() => setMenuOpen(!menuOpen)}>
@@ -950,7 +953,7 @@ export default function Home() {
         <nav id="app-navigation" aria-label="Exam Search views" className={menuOpen ? "expanded" : ""}>
           {views.map(([view, label, Icon]) => (
             <div key={view}>
-              {view === "search" && <p>Workspace</p>}
+              {view === "dashboard" && <p>Workspace</p>}
               {view === "library" && <p>Library</p>}
               <button type="button" aria-current={mainView === view ? "page" : undefined}
                 onClick={() => navigate(view)}>
@@ -976,6 +979,7 @@ export default function Home() {
             {papersError} <button className="underline" onClick={retryPapers}>Retry</button>
           </div>
         )}
+        {mainView === "dashboard" && <Studio papers={papers} open={id=>navigate("study",id)}/>}
         {mainView === "search" && (
 
           <section aria-labelledby="search-title">

@@ -333,8 +333,9 @@ export function PageMatches({ hits, compact = false, scope = "" }: {
 }
 
 export function FindNotes({ module, topic, questions }: {
-  module: string; topic?: string; questions: { id: string }[];
+  module: string; topic?: string; questions: { id: string; text?: string }[];
 }) {
+  const comparison = useRef<HTMLDialogElement>(null);
   const [result, setResult] = useState<Matches | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -353,6 +354,22 @@ export function FindNotes({ module, topic, questions }: {
     {error && <p role="alert">{error}</p>}
     {result && <section className="mt-2 rounded-xl border border-[#d6e7df] bg-[#f7fbf9] px-4 py-3">
       <h3 className="font-semibold">{module} · {topic || "Recommended study page"}</h3>
+      {result.results[0]?.length > 0 && <>
+        <button className="secondary-action my-2" onClick={()=>comparison.current?.showModal()}>Study side by side</button>
+        <dialog ref={comparison} className="compare" aria-label="Compare questions and notes">
+          <div className="flex items-center justify-between p-3"><strong>{module} · {topic || "Question review"}</strong>
+            <button type="button" className="secondary-action" onClick={()=>comparison.current?.close()}>Close</button></div>
+          <div className="compare-columns">
+            <section>{questions.map(q=><p key={q.id} className="mb-5 whitespace-pre-line">{q.text}</p>)}</section>
+            <section>{result.results[0].map(hit=><div key={hit.id} className="mb-4">
+              <a className="underline" target="_blank" rel="noreferrer" href={api+"/"+hit.note_id+"/pages/"+hit.id+"?lines="+hit.lines}>{hit.filename} · Page {hit.page} ↗</a>
+              <p className="my-2">{hit.excerpt}</p>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img loading="lazy" alt={"Lecture page "+hit.page} src={api+"/"+hit.note_id+"/preview/"+hit.page}/>
+            </div>)}</section>
+          </div>
+        </dialog>
+      </>}
       {result.has_notes ? (
         <PageMatches hits={result.results[0]} scope={"exam-search.pages.v1." +
           JSON.stringify([module, topic, questions.map(q => q.id).sort()])} />

@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import Literal
+from ranking import lexical
 import os
 import re
 import sqlite3
@@ -452,6 +454,7 @@ class SearchRequest(BaseModel):
 
     limit: int | None = 10
     min_score: float = 0.35
+    ranking: Literal["original", "hybrid"] = "hybrid"
 
 
 # =========================================================
@@ -1306,6 +1309,9 @@ def search_questions(
 
     results = []
 
+    rerank = query and request.ranking == "hybrid"
+    if rerank:
+        scores = lexical(query, [r["text"] for r in rows], tokenize_search_text(query))
     for row in rows:
 
         if query_embedding is None:
@@ -1331,10 +1337,11 @@ def search_questions(
             if query_embedding is not None else 0.0
         )
 
+        lexical_score = next(scores) if rerank else 0
         if (
             query_embedding is not None and semantic_score
             <
-            request.min_score
+            request.min_score and lexical_score < .8
         ):
             continue
 
@@ -1349,6 +1356,9 @@ def search_questions(
             semantic_score,
             keyword_score,
         )
+
+        if rerank:
+            score = .75 * score + .25 * lexical_score
 
         display_question_number = (
             format_question_number(

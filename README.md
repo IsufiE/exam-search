@@ -1,10 +1,10 @@
 # Exam Search
 
-Exam Search is a study workspace for university past papers. Upload exam papers and module notes, search by topic or question, and jump to the relevant page in the original paper. Use recurring topics to guide revision, or choose a whole paper for a timed mock.
+Exam Search is a local study workspace for past papers and lecture notes. Find related questions across years, see which topics recur in each question position, and build a timed mock exam from your own library.
 
-![CS404 January 2027 forecast showing three topic estimates for each of Q1 to Q4 and historical match counts](docs/images/cs404-january-2027.jpg)
+[Run locally](#running-locally) · [Dashboard](#dashboard-and-dark-mode) · [Exam predictor](#exam-predictor) · [Search evaluation](#search-evaluation)
 
-*The [Exam Predictor](#exam-predictor) uses 18 earlier January papers to suggest topics for each question in CS404's January 2027 exam. The layout follows the 2026 paper and may change.*
+![Light dashboard for CS404 with page progress, revision priorities, mock exam controls and Ask my notes](docs/images/dashboard.jpg)
 
 ## Start here
 
@@ -18,7 +18,21 @@ After setting up the app, open [Exam Search](http://localhost:3000). On macOS, d
 | Upload files and arrange lectures | **Module notes** → choose or add a module |
 | Resume reading and save bookmarks | **Study centre** → open a lecture |
 
-The screenshots use a local CS404 collection. Papers, notes, personal annotations and the database are excluded from Git. A new installation starts with an empty library.
+The screenshots show a local library with CS404 examples. The dashboard displays lecture filenames. Papers, notes, personal annotations and the database are excluded from Git. A new installation starts with an empty library.
+
+## Dashboard and dark mode
+
+Open [Dashboard](http://localhost:3000/#dashboard) from the sidebar. Modules come from your own notes and papers. Use the moon or sun beside **Exam Search** to switch between dark and light mode. The app starts with your system theme and remembers your choice, exam dates, selected module and practice ratings in this browser.
+
+![Dark dashboard replaying the January 2026 CS404 forecast against the actual paper](docs/images/dashboard-dark.jpg)
+
+The replay above checks one exam against five topic picks made from earlier papers. See [how forecasts are tested](#how-the-predictor-is-tested) for the limits of this comparison.
+
+- Rate questions in Practice. The dashboard shows unfinished pages, questions to revisit and a daily reading target. After reviewing forecasts, expand **Topic readiness** to compare your ratings to forecast topics. Ratings measure self-assessment.
+- Select a session and **Review past forecasts**. Choose a replay year to see the top picks made using earlier exams and open the actual paper. Replay requires recurring topics, three earlier exam years and a consecutive test year.
+- **Generate mock** keeps subparts together and selects real past questions using the latest paper’s numbering. It favours unrated and weak questions, incorporating forecast estimates where available. Print to PDF using the browser. Check original diagrams, marks and instructions before timing yourself.
+- Under a question, use **Find in my notes → Study side by side**. On phones the two panes stack.
+- **Ask my notes** searches only the selected module. Optional local explanations use Ollama on port 11434 with an installed local model named `qwen3:8b`. Set `OLLAMA_MODEL` before launch to change it. With Ollama stopped the same feature shows matching excerpts. Verify citations against the linked pages. No paid API or account is required.
 
 ## Features
 
@@ -111,6 +125,10 @@ Practise questions from a selected paper, rate how well you answered, and revisi
 
 ### Exam Predictor
 
+![CS404 January 2027 forecast showing three topic estimates for each of Q1 to Q4 and historical match counts](docs/images/cs404-january-2027.jpg)
+
+*The [Exam Predictor](#exam-predictor) uses 18 earlier January papers to suggest topics for each question in CS404's January 2027 exam. The layout follows the 2026 paper and may change.*
+
 Choose a module, exam session, and target year to see topic estimates based on earlier papers from that session. Each estimate shows the years in which the topic appeared. The predictor needs at least three earlier years of papers from the selected session to show estimates.
 
 Select **All questions** to see a possible paper layout based on the latest indexed exam, with up to three topics per question, followed by a whole-paper ranking. Open a question card or select a question number before choosing **Predict topics**. For example, CS404 January Q3 uses only Q3 subparts from earlier January papers.
@@ -184,7 +202,7 @@ When a user searches for a question:
 2. Questions are restricted to the selected module and optional year/exam filters.
 3. Cosine similarity is calculated between the query and stored question embeddings.
 4. Keyword overlap is calculated between the query and each candidate question.
-5. Semantic similarity and keyword similarity are combined into a hybrid relevance score.
+5. BM25 and exact phrase matches contribute to the hybrid relevance score.
 6. Results are ranked and returned to the frontend.
 7. Users can navigate from a result back to its original exam paper.
 
@@ -201,18 +219,19 @@ For historical analysis:
 
 ## Search Ranking
 
-Search uses a hybrid relevance score consisting of:
+For text queries, the default ranking combines three signals within the filtered module, year, session and question position.
 
-```text
-80% semantic similarity
-20% keyword overlap
-```
+| Signal | Weight |
+| --- | ---: |
+| Semantic similarity between embeddings | 60% |
+| Query keyword overlap | 15% |
+| Normalised BM25 score with an exact phrase bonus | 25% |
 
-Semantic similarity allows conceptually related questions to match even when their wording differs.
+The original ranking uses 80% semantic similarity and 20% keyword overlap. Browsing a question number without entering text returns questions by year.
 
-Keyword overlap helps preserve relevance for important technical terms.
+## Search evaluation
 
-Search is performed within the selected module so unrelated subjects do not compete with each other.
+The default ranking combines semantic similarity, overlap, BM25 and phrase matching. Send `"ranking": "original"` to the search endpoint for the previous scoring method. To evaluate locally, create a private JSON array of records containing `module`, `query` and `relevant` (an array of manually judged subquestion IDs from that module). From backend run `.venv/bin/python evaluate.py /path/to/labels.json` for mean precision at 5, recall at 10 and reciprocal rank at 10. Use complete relevance labels and independent queries before drawing conclusions.
 
 ## Topic Detection
 
@@ -254,12 +273,15 @@ exam-search/
 │   ├── forecast_engine.py
 │   ├── pdf_parser.py
 │   ├── question_parser.py
+│   ├── ranking.py
+│   ├── evaluate.py
 │   ├── search_engine.py
 │   ├── trend_engine.py
 │   └── requirements.txt
 │
 ├── frontend/
 │   └── app/
+│       ├── studio.tsx
 │       ├── workspace-tools.tsx
 │       ├── study-centre.tsx
 │       ├── study-notes.tsx
@@ -272,8 +294,12 @@ exam-search/
 │       ├── cs404-january-2027.jpg
 │       ├── cs404-q3-predictions.jpg
 │       ├── cs404-q3-trends.jpg
-│       └── current-search.jpg
+│       ├── current-search.jpg
+│       ├── dashboard.jpg
+│       └── dashboard-dark.jpg
 │
+├── compose.yaml
+├── verify.sh
 ├── storage/
 ├── papers.db
 └── README.md
@@ -379,6 +405,12 @@ or run this from the project directory:
 Open http://localhost:3000 once the servers are ready. Keep the Terminal window
 open while using Exam Search and press Ctrl+C to stop both services.
 
+## Alternative local setup
+
+With Docker running, stop the Mac launcher and run `docker compose up --build` at the repository root. Open http://localhost:3000. Use `docker compose down` to stop. Docker uses separate named volumes for the library and model cache. Keep using the Mac launcher for your existing library. Container access to host Ollama depends on Docker networking. The initial dependency and embedding model downloads require internet access.
+
+Run `./verify.sh` with Python, Node and Docker Compose installed to run tests, lint, production build and Compose validation. The optional GitHub Actions workflow runs only on manual dispatch with a self-hosted runner. Use only a trusted checkout on an isolated runner. No hosted deployment is configured.
+
 ## Run the checks
 
 From the repository root with both sets of dependencies installed, run the following commands. The backend tests use temporary storage.
@@ -387,37 +419,6 @@ From the repository root with both sets of dependencies installed, run the follo
 (cd backend && .venv/bin/python -m pip install pytest httpx && .venv/bin/python -m pytest -q)
 (cd frontend && npm run lint && npm run build -- --webpack)
 ```
-
-## Current Status
-
-Exam Search currently supports:
-
-- Multi-module exam paper uploads
-- Automatic question parsing across different exam formats
-- Persistent SQLite storage
-- Sentence Transformer embeddings
-- Hybrid semantic and keyword search
-- Dynamic module/year/exam filtering
-- Recurring topic detection
-- Topic frequency analysis
-- Cross-year similar-question detection
-- PDF source navigation
-- Question page tracking
-- Duplicate upload protection
-- Paper deletion
-- Cleaned question presentation while preserving mark information
-
-## Future Improvements
-
-Potential future improvements include:
-
-- Improved automatic topic naming
-- More advanced ranking and reranking
-- Support for additional document formats
-- Improved handling of mathematical PDF encoding
-- Deployment
-- Authentication and user-specific paper libraries
-- Additional exam analytics and visualisations
 
 ## Disclaimer
 

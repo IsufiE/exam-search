@@ -2,6 +2,7 @@
 set -eu
 
 cd -- "$(dirname -- "$0")"
+export NEXT_TELEMETRY_DISABLED=1
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 if [[ ! -x backend/.venv/bin/python || ! -f frontend/node_modules/next/dist/bin/next ]] ||
@@ -25,7 +26,7 @@ backend_pid=$!
 
 (
   cd frontend
-  exec node node_modules/next/dist/bin/next dev --port 3000
+  exec node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 --port 3000
 ) &
 frontend_pid=$!
 
