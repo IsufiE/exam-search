@@ -649,7 +649,7 @@ def test_repeated_questions_rejects_invalid_threshold(
 # Upload
 # =========================================================
 
-def test_upload_rejects_non_pdf(
+def test_upload_rejects_text_without_questions(
     client,
 ):
     response = client.post(
@@ -673,15 +673,8 @@ def test_upload_rejects_non_pdf(
         },
     )
 
-    assert response.status_code == 400
-
-    assert (
-        response.json()[
-            "detail"
-        ]
-        ==
-        "Only PDF files are allowed"
-    )
+    assert response.status_code == 422
+    assert "No exam questions" in response.json()["detail"]
 
 
 def test_upload_normalises_module_and_stores_questions(

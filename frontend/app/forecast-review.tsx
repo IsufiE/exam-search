@@ -24,7 +24,7 @@ export type PaperSection = {
   years: number;
   tested: number;
   matched: number;
-  topics: { topic: string; estimate: number }[];
+  topics: { topic: string; estimate: number; question_ids: string[] }[];
 };
 
 export function PaperOutline({ sections, year, onSelect }: {

@@ -1,3 +1,4 @@
+import { FindNotes } from "./study-notes";
 import { useState } from "react";
 export type TrendQuestion = {
   id: string;
@@ -144,6 +145,7 @@ export function TopicHeatmap({ data, paperUrl }: {
                 {question.exam} · Q{question.question_number} · Open PDF
               </a>
               <p className="mt-2 whitespace-pre-line">{question.text}</p>
+              <FindNotes module={data.module} questions={[question]} />
             </article>
           ))}
         </div>

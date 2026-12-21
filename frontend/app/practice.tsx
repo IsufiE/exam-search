@@ -1,5 +1,6 @@
 "use client";
 
+import { FindNotes } from "./study-notes";
 import { Clock3, ListChecks } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -15,13 +16,14 @@ type Paper = { id: string; module: string; exam: string; year: number };
 const key = "exam-search.practice.v1";
 const button = "rounded-md border border-[#cbd7d3] px-3 py-2 text-sm font-medium hover:bg-[#e4f4ef]";
 
-function readProgress(): Record<string, Entry> {
+export function readProgress(): Record<string, Entry> {
   const value = JSON.parse(localStorage.getItem(key) || "{}");
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error();
   return value;
 }
 
-export default function Practice({ questions, papers, url, api }: {
+export default function Practice({ questions, papers, url, api, browse }: {
+  browse: (select: (code: string) => void) => React.ReactNode;
   api: string; questions: PracticeQuestion[]; papers: Paper[];
   url: (id: string, page?: number | null) => string;
 }) {
@@ -100,7 +102,7 @@ export default function Practice({ questions, papers, url, api }: {
     }
   }
   const seconds = Math.max(0, Math.ceil((end - now) / 1000));
-  return <section className="max-w-3xl space-y-7">
+  return <section className="space-y-7">
     <header>
       <h1>Practice</h1>
       <p>Work through a paper or revisit questions you saved for revision.</p>
@@ -115,17 +117,18 @@ export default function Practice({ questions, papers, url, api }: {
           {modules.map(code => <option key={code}>{code}</option>)}
         </select>
       </label>
-      {module && <label className="grid gap-1.5 text-sm font-medium">Past paper
-        <select className={button + " min-h-11 bg-[#ffffff]"} value={paperId} disabled={loading || !!end}
+      <label className="grid gap-1.5 text-sm font-medium">Past paper
+        <select className={button + " min-h-11 bg-[#ffffff]"} value={paperId} disabled={!module || loading || !!end}
           onChange={event => { setPaperId(event.target.value); setNotice(""); }}>
           <option value="">Choose a paper</option>
           {modulePapers.map(p => <option key={p.id} value={p.id}>{p.year} · {p.exam}</option>)}
         </select>
-      </label>}
+      </label>
       {module && <button type="button" disabled={!paperId || loading || !!end}
         className="min-h-11 justify-self-start rounded-md bg-[#087b62] px-4 text-sm font-semibold text-white disabled:bg-[#e3ebe8] disabled:text-[#576b66]"
         onClick={startPaper}>{loading ? "Loading questions…" : "Practise this paper"}</button>}
     </div>
+    {!module && browse(setModule)}
     {notice && <p role="status">{notice}</p>}
     {question && <article className="space-y-4 rounded-lg border border-[#dce4e1] bg-[#ffffff] p-5">
       <progress className="practice-progress" value={index + 1} max={session.length} aria-label="Practice progress" />
@@ -133,6 +136,7 @@ export default function Practice({ questions, papers, url, api }: {
       <h2 className="text-xl font-semibold">Q{question.question_number}</h2>
       <p className="whitespace-pre-line leading-7">{question.text}</p>
       <a className="block text-sm font-medium text-[#08785f] underline" href={url(question.paper_id, question.page_number)} target="_blank" rel="noreferrer">View original question in PDF</a>
+      <FindNotes key={question.id} module={question.module} questions={[question]} />
       <div className="ratings flex flex-wrap gap-2">{(["Got it","Needs work","Retry later"] as const).map(label =>
         <button key={label} className={button} onClick={() => rate(label)}>{label}</button>)}</div>
     </article>}

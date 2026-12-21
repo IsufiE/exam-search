@@ -1,21 +1,53 @@
 # Exam Search
 
-Exam Search is a study workspace for university past papers. Upload exam PDFs, search by topic or question, and jump to the relevant page in the original paper. Use recurring topics to guide revision, or choose a whole paper for a timed mock.
+Exam Search is a study workspace for university past papers. Upload exam papers and module notes, search by topic or question, and jump to the relevant page in the original paper. Use recurring topics to guide revision, or choose a whole paper for a timed mock.
 
 ![CS404 January 2027 forecast showing three topic estimates for each of Q1 to Q4 and historical match counts](docs/images/cs404-january-2027.jpg)
 
 *The [Exam Predictor](#exam-predictor) uses 18 earlier January papers to suggest topics for each question in CS404's January 2027 exam. The layout follows the 2026 paper and may change.*
 
+## Start here
+
+After setting up the app, open [Exam Search](http://localhost:3000). On macOS, double-click **Start Exam Search.command** to run both services.
+
+| Goal | Where to go |
+| --- | --- |
+| Find every Q3 from a module | **Question search** → choose the module and Q3 → leave the text blank |
+| Compare topics year by year | **Exam trends** → pick a session and question → **Analyse trends** |
+| Plan revision for a future paper | **Exam predictor** → choose a target year → **Predict topics** |
+| Upload files and arrange lectures | **Module notes** → choose or add a module |
+| Resume reading and save bookmarks | **Study centre** → open a lecture |
+
+The screenshots use a local CS404 collection. Papers, notes, personal annotations and the database are excluded from Git. A new installation starts with an empty library.
+
 ## Features
 
-### PDF Exam Paper Upload
+Use **Quick jump** (⌘ K or Ctrl K) to find a view or module. Use the arrow keys to browse results and Enter to open one. Browser Back and Forward move between sections and lectures. Each lecture remembers the last page you chose in this browser.
+
+### Module notes and revision plans
+
+1. Open **Module notes**, choose a module such as **CS404**, select files of any type and click **Upload notes**. Each file can be up to 50 MB. Drag the numbered handle, use the arrows or choose **Move to top**. The app saves the order per module and adds new lectures at the end.
+2. Select **Find in my notes** under a question in Search, Trends or Practice, or expand a predicted topic and use the same button. The app searches only that module and shows the strongest page match first. Tick it when you finish, or choose **Show other matches** to compare more pages grouped by lecture. **View excerpt** reveals the source text with matching keywords highlighted. Click a page for a highlighted copy or **Full PDF** for the stored PDF.
+3. In **Exam predictor**, choose the module, session, year and optionally a question number. Click **Predict topics**, then **Find study pages & build a revision plan**. Choose your study days and tick off topics as you go.
+
+The whole-paper plan starts with the top three topics for each question. You can switch to the full topic ranking. The plan recommends one page per topic by default and gives extra priority to questions rated **Needs work** or **Retry later** in Practice. This changes study order without changing prediction percentages. Checklist progress and practice ratings are stored in the current browser.
+
+Page numbers count from the first PDF page, including cover sheets and blank pages. Matches use semantic similarity and shared terms, so check the excerpts for relevance. Scans may require English OCR. Notes are stored under `storage/notes/` with their index in `papers.db`. Removing a note deletes the app's copy and its index. The file you selected stays on your computer.
+
+### Study centre
+
+Open **Study** beside a lecture or browse **Study centre** in the same saved order. Read one page at a time, click the page to zoom or open the PDF. Search the lecture and your personal notes, then use the arrows to move between matching pages. Bookmark pages, save personal notes, mark pages studied or export the filtered text. Progress is stored in the local database.
+
+PDF uploads preserve the source layout. New uploads keep the original file. Word (.docx), PowerPoint (.pptx), Excel (.xlsx, .xls, .xlsb, .xlsm), OpenDocument, CSV, TSV, text and common images can produce reading copies. Spreadsheets show saved values from visible sheets. Other files and failed conversions are download-only in Module notes. Upload a PDF for diagrams, equations or exact pagination. Always check the source when text extraction misses details.
+
+### Exam paper upload
 
 Upload exam papers with:
 
 - Module
 - Year
 - Exam session
-- PDF file
+- PDF or convertible document with numbered questions
 
 Exam Search automatically extracts and parses main questions and subquestions from the uploaded paper.
 
@@ -69,7 +101,7 @@ The feature uses semantic similarity rather than exact text matching, allowing i
 
 ### Source Paper Navigation
 
-Search results, trend results, and similar-question matches link back to the original uploaded PDF.
+Search results, trend results, and similar-question matches link to the original PDF or a generated PDF for converted papers. Download the original non-PDF file from **Past papers**.
 
 Where page information is available, the application opens the source paper at the relevant page.
 
@@ -136,7 +168,7 @@ SQLite provides persistent storage for extracted questions, exam metadata, page 
 
 When a paper is uploaded:
 
-1. The PDF is stored locally.
+1. The app stores the original locally and creates a PDF reading copy when needed.
 2. Text is extracted from the document.
 3. Main questions and subquestions are detected.
 4. Each subquestion is converted into a semantic embedding.
@@ -216,6 +248,10 @@ This feature identifies possible repeated questions without assuming that semant
 exam-search/
 ├── backend/
 │   ├── main.py
+│   ├── documents.py
+│   ├── study.py
+│   ├── notes.py
+│   ├── forecast_engine.py
 │   ├── pdf_parser.py
 │   ├── question_parser.py
 │   ├── search_engine.py
@@ -224,6 +260,10 @@ exam-search/
 │
 ├── frontend/
 │   └── app/
+│       ├── workspace-tools.tsx
+│       ├── study-centre.tsx
+│       ├── study-notes.tsx
+│       ├── revision-plan.tsx
 │       └── page.tsx
 │
 ├── docs/
@@ -339,6 +379,15 @@ or run this from the project directory:
 Open http://localhost:3000 once the servers are ready. Keep the Terminal window
 open while using Exam Search and press Ctrl+C to stop both services.
 
+## Run the checks
+
+From the repository root with both sets of dependencies installed, run the following commands. The backend tests use temporary storage.
+
+```bash
+(cd backend && .venv/bin/python -m pip install pytest httpx && .venv/bin/python -m pytest -q)
+(cd frontend && npm run lint && npm run build -- --webpack)
+```
+
 ## Current Status
 
 Exam Search currently supports:
@@ -366,7 +415,6 @@ Potential future improvements include:
 - More advanced ranking and reranking
 - Support for additional document formats
 - Improved handling of mathematical PDF encoding
-- Automated backend and parser tests
 - Deployment
 - Authentication and user-specific paper libraries
 - Additional exam analytics and visualisations

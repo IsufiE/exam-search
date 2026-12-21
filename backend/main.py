@@ -1,7 +1,6 @@
 from pathlib import Path
 import os
 import re
-import shutil
 import sqlite3
 import uuid
 
@@ -12,6 +11,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from forecast_engine import forecast_paper, forecast_topics
+from documents import FORMATS, MAX_BYTES, study_copy
+from notes import PDF_LOCK, create_note_tables, notes_router
 from pdf_parser import OcrUnavailableError, extract_text_from_pdf
 from question_parser import split_into_questions
 from search_engine import (
@@ -150,6 +151,7 @@ def get_database():
 def create_tables():
 
     with get_database() as connection:
+        create_note_tables(connection)
 
         connection.execute(
             """
@@ -224,6 +226,7 @@ def create_tables():
 
 
 create_tables()
+app.include_router(notes_router(get_database, lambda: STORAGE_DIR))
 
 
 # =========================================================
@@ -515,6 +518,21 @@ def get_papers():
 # PDF file
 # =========================================================
 
+@app.get("/papers/{paper_id}/download")
+def download_paper(paper_id: str):
+    with get_database() as db:
+        row = db.execute("SELECT stored_filename,original_filename FROM papers WHERE id=?", (paper_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Paper not found.")
+    path = STORAGE_DIR / row["stored_filename"]
+    if Path(row["original_filename"]).suffix.lower() != ".pdf":
+        path = path.with_suffix(".source")
+    if not path.is_file():
+        raise HTTPException(404, "Original file unavailable.")
+    return FileResponse(path, filename=row["original_filename"], media_type="application/octet-stream",
+                        headers={"X-Content-Type-Options": "nosniff"})
+
+
 @app.get("/papers/{paper_id}/file")
 def get_paper_file(
     paper_id: str,
@@ -560,9 +578,7 @@ def get_paper_file(
     return FileResponse(
         path=pdf_path,
         media_type="application/pdf",
-        filename=paper[
-            "original_filename"
-        ],
+        filename=Path(paper["original_filename"]).with_suffix(".pdf").name,
         content_disposition_type="inline",
     )
 
@@ -667,14 +683,10 @@ async def upload_paper(
             detail="File must have a filename",
         )
 
-    if not file.filename.lower().endswith(
-        ".pdf"
-    ):
-
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are allowed",
-        )
+    normalized_filename = Path(file.filename.replace(chr(92), "/")).name.strip()
+    extension = Path(normalized_filename).suffix.lower()
+    if extension not in FORMATS:
+        raise HTTPException(400, "Use Module notes to store this file, or export the paper as a PDF.")
 
     normalized_module = (
         module
@@ -686,9 +698,6 @@ async def upload_paper(
         exam.strip()
     )
 
-    normalized_filename = (
-        file.filename.strip()
-    )
 
     with get_database() as connection:
 
@@ -733,20 +742,19 @@ async def upload_paper(
         stored_filename
     )
 
-    with destination.open(
-        "wb"
-    ) as buffer:
-
-        shutil.copyfileobj(
-            file.file,
-            buffer,
-        )
-
+    source = destination if extension == ".pdf" else destination.with_suffix(".source")
     try:
-
-        full_text = extract_text_from_pdf(
-            destination
-        )
+        with source.open("xb") as buffer:
+            while chunk := file.file.read(1024 * 1024):
+                if buffer.tell() + len(chunk) > MAX_BYTES:
+                    raise HTTPException(413, "Each file must be 50 MB or smaller.")
+                buffer.write(chunk)
+            if not buffer.tell():
+                raise HTTPException(400, "This file is empty.")
+        with PDF_LOCK:
+            if source != destination:
+                study_copy(source, destination, extension)
+            full_text = extract_text_from_pdf(destination)
 
         parsed_questions = (
             split_into_questions(
@@ -763,33 +771,17 @@ async def upload_paper(
             raise HTTPException(
                 status_code=422,
                 detail=
-                    "No exam questions could be detected in this PDF",
+                    "No exam questions detected. Try a paper with numbered questions or save it in Module notes.",
             )
 
-    except HTTPException:
-        raise
-
-    except OcrUnavailableError as error:
-        destination.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=422,
-            detail=(
-                f"PDF page {error.page_number} needs OCR. "
-                "Enable English OCR on the server or upload a searchable copy."
-            ),
-        ) from error
-
     except Exception as error:
-
-        destination.unlink(
-            missing_ok=True
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail=
-                f"Could not parse PDF: {error}",
-        )
+        destination.unlink(missing_ok=True)
+        source.unlink(missing_ok=True)
+        if isinstance(error, HTTPException):
+            raise
+        if isinstance(error, OcrUnavailableError):
+            raise HTTPException(422, f"PDF page {error.page_number} needs OCR. Enable English OCR on the server or upload a searchable copy.") from error
+        raise HTTPException(400, "Could not read the paper. Try exporting it as a PDF.") from error
 
     with get_database() as connection:
 
@@ -1024,6 +1016,7 @@ def delete_paper(
 
     if pdf_path.exists():
         pdf_path.unlink()
+    pdf_path.with_suffix(".source").unlink(missing_ok=True)
 
     return {
         "message":

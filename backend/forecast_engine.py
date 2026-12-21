@@ -380,7 +380,10 @@ def forecast_paper(questions, target_year, minimum_years, similarity_threshold):
             "tested": len(tested_picks),
             "matched": sum(pick["matched"] for pick in tested_picks),
             "topics": [
-                {"topic": topic["topic"], "estimate": topic["estimate"]}
+                {
+                    "topic": topic["topic"], "estimate": topic["estimate"],
+                    "question_ids": [question["id"] for question in topic["questions"]],
+                }
                 for topic in ranked[:OUTLINE_SIZE]
             ],
         })

@@ -244,16 +244,6 @@ def clean_question_text(
     )
 
     # -----------------------------------------------------
-    # Internal page markers inserted by the PDF parser
-    # -----------------------------------------------------
-
-    cleaned = re.sub(
-        r"(?im)^\s*---\s*PAGE\s+\d+\s*---\s*$",
-        "",
-        cleaned,
-    )
-
-    # -----------------------------------------------------
     # University footer/header lines
     #
     # This also removes common extraction corruption before
@@ -274,7 +264,7 @@ def clean_question_text(
     # -----------------------------------------------------
 
     cleaned = re.sub(
-        r"(?im)^\s*page\s+\d+\s*/\s*\d+\s*$",
+        r"(?im)^\s*page\s+\d+\s*(?:/|of)\s*\d+\s*$",
         "",
         cleaned,
     )
@@ -332,6 +322,14 @@ def clean_question_text(
     )
 
     # -----------------------------------------------------
+    # Drop a stray next-page total only after a marked part and only
+    # when no question text follows the page break.
+    cleaned = re.sub(
+        r"(?i)(\[\d+\s+marks?\])\s*---\s*PAGE\s+\d+\s*---\s*\[\d+\s+marks?\]\s*\Z",
+        r"\1", cleaned,
+    )
+    cleaned = re.sub(r"(?im)^\s*---\s*PAGE\s+\d+\s*---\s*$", "", cleaned)
+
     # Remove trailing spaces on each line
     # -----------------------------------------------------
 

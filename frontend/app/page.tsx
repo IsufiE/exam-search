@@ -7,12 +7,16 @@ import {
 import {
   ArrowRight, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronRight,
   FileStack, FileUp, Folder, GraduationCap, Library, Menu, Plus, Search,
-  Sparkles, X, RotateCcw,
+  Sparkles, X, RotateCcw, NotebookText, BookOpenCheck,
 } from "lucide-react";
 import { ForecastReview, PaperOutline, type Backtest, type PaperSection } from "./forecast-review";
+import { FindNotes, NotesLibrary } from "./study-notes";
+import { QuickJump, ModuleFolder } from "./workspace-tools";
+import StudyCentre from "./study-centre";
+import RevisionPlan from "./revision-plan";
 import Practice, { type PracticeQuestion } from "./practice";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Paper = {
   id: string;
@@ -64,7 +68,7 @@ type SimilarQuestionsResponse = {
   matches: SimilarQuestionMatch[];
 };
 
-type MainView = "practice" | "search" | "trends" | "predictor" | "library" | "upload";
+type MainView = "study" | "notes" | "practice" | "search" | "trends" | "predictor" | "library" | "upload";
 
 type PredictionResult = Omit<TrendResponse, "topics"> & {
   topics: (TrendTopic & {
@@ -79,11 +83,23 @@ type PredictionResult = Omit<TrendResponse, "topics"> & {
   outline?: PaperSection[];
 };
 
+const views = [
+  ["search", "Question search", Search],
+  ["trends", "Exam trends", ChartNoAxesCombined],
+  ["predictor", "Exam predictor", Sparkles],
+  ["study", "Study centre", BookOpenCheck],
+  ["practice", "Practice", GraduationCap],
+  ["library", "Past papers", Library],
+  ["notes", "Module notes", NotebookText],
+  ["upload", "Add a paper", FileUp],
+] as const;
+
 const API = "/api";
+const batchSize = 15;
 
 const uploadYears = Array.from(
-  { length: 27 },
-  (_, index) => 2026 - index
+  { length: new Date().getFullYear() - 1998 },
+  (_, index) => new Date().getFullYear() + 1 - index
 );
 
 const uploadExams = [
@@ -212,6 +228,11 @@ export default function Home() {
   const [selectedYear, setSelectedYear] = useState("");
   const [selectedExam, setSelectedExam] = useState("");
   const [searchPosition, setSearchPosition] = useState("");
+  const [resultLimit, setResultLimit] = useState(batchSize);
+  function searchNumbers(year: string, exam: string) {
+    return questionNumbers(papers.filter(p =>
+      (!year || p.year === Number(year)) && (!exam || p.exam === exam)), selectedModule);
+  }
   const [browsingQuestions, setBrowsingQuestions] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -384,7 +405,7 @@ export default function Home() {
   // Load papers
   // =========================================================
 
-  function loadPapers(cancel?: AbortSignal) {
+  const loadPapers = useCallback(function fetchPapers(cancel?: AbortSignal, retries = 0): Promise<void> {
     const timeout = AbortSignal.timeout(10_000);
     const signal = cancel ? AbortSignal.any([cancel, timeout]) : timeout;
     return fetch(`${API}/papers`, { signal })
@@ -393,10 +414,15 @@ export default function Home() {
         return response.json();
       })
       .then(data => {
-        if (!cancel?.aborted) setPapers(data);
+        if (!cancel?.aborted) { setPapers(data); setPapersError(""); }
       })
       .catch(() => {
         if (cancel?.aborted) return;
+        // The local API may take longer than the frontend to start.
+        if (retries > 0) {
+          return new Promise<void>(resolve => setTimeout(resolve, 1500))
+            .then(() => cancel?.aborted ? undefined : fetchPapers(cancel, retries - 1));
+        }
         setPapersError(timeout.aborted
           ? "Loading took too long. Check your connection to the backend."
           : "Could not load papers. Check that the backend is running.");
@@ -404,13 +430,13 @@ export default function Home() {
       .finally(() => {
         if (!cancel?.aborted) setLoadingPapers(false);
       });
-  }
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadPapers(controller.signal);
+    void loadPapers(controller.signal, 4);
     return () => controller.abort();
-  }, []);
+  }, [loadPapers]);
 
   function retryPapers() {
     setLoadingPapers(true);
@@ -464,6 +490,7 @@ export default function Home() {
       return;
     }
 
+    if (file.size > 50 * 1024 * 1024) { setMessage("Choose a file up to 50 MB."); return; }
     const formData = new FormData();
 
     formData.append("module", cleanedModule);
@@ -600,6 +627,7 @@ export default function Home() {
       const browse = !searchQuery.trim();
       setSearching(true);
       setBrowsingQuestions(browse);
+      setResultLimit(batchSize);
       setSearchMessage("");
       setSearchResults([]);
 
@@ -819,19 +847,75 @@ export default function Home() {
   // =========================================================
   // Navigation
   const [menuOpen, setMenuOpen] = useState(false);
-  const views = [
-    ["search", "Question search", Search],
-    ["trends", "Exam trends", ChartNoAxesCombined],
-    ["predictor", "Exam predictor", Sparkles],
-    ["practice", "Practice", GraduationCap],
-    ["library", "Past papers", Library],
-    ["upload", "Add a paper", FileUp],
-  ] as const;
+  const [studyId, setStudyId] = useState("");
+  useEffect(() => {
+    function restoreView() {
+      const [route, lecture] = location.hash.slice(1).split("/");
+      const view = views.find(([id]) => id === route)?.[0] ?? "search";
+      setMainView(view);
+      setStudyId(view === "study" && /^[a-f0-9]{32}$/i.test(lecture) ? lecture : "");
+      setMenuOpen(false);
+    }
+    restoreView();
+    window.addEventListener("hashchange", restoreView);
+    return () => window.removeEventListener("hashchange", restoreView);
+  }, []);
 
-  function navigate(view: MainView) {
+  useEffect(() => {
+    document.title = views.find(([id]) => id === mainView)?.[1] + " · Exam Search";
+  }, [mainView]);
+
+  function navigate(view: MainView, lecture = "") {
+    const hash = "#" + view + (lecture ? "/" + lecture : "");
+    if (location.hash !== hash) window.history.pushState(null, "", hash);
+    setStudyId(lecture);
     setMainView(view);
     setMenuOpen(false);
     window.scrollTo({ top: 0 });
+    requestAnimationFrame(() => document.getElementById("content")?.focus({preventScroll:true}));
+  }
+
+  function openModule(code: string) {
+    clearLibraryFilters();
+    setLibraryModule(code);
+    setOpenModules([code]);
+    navigate("library");
+  }
+
+  function moduleBrowser(target: "library" | "trends" | "predictor" | ((code: string) => void)) {
+    if (!availableModules.length) return null;
+    return <section className="module-section">
+      <div className="flex items-center justify-between gap-3">
+        <h2>{target === "library" ? "Browse by module" : "Choose a module"}</h2>
+        <button className="view-all" onClick={() => { clearLibraryFilters(); navigate("library"); }}>
+          All papers <ArrowRight size={16}/>
+        </button>
+      </div>
+      <div className="module-grid">
+        {availableModules.map(code => {
+          const items = papers.filter(paper => paper.module === code);
+          const years = items.map(paper => paper.year);
+          const first = Math.min(...years), last = Math.max(...years);
+          return <button key={code} className="module-link" onClick={() => {
+            if (typeof target === "function") return target(code);
+            if (target === "library") return openModule(code);
+            if (target === "trends") {
+              setTrendModule(code); setTrendPosition(""); setTrendExam(""); clearTrends();
+            } else {
+              setPredictionModule(code); setPredictionExam(""); setPredictionPosition(""); clearPrediction();
+            }
+            document.querySelector<HTMLSelectElement>(".analysis-form label:nth-child(2) select")?.focus();
+          }}>
+            <span className="folder-icon"><ModuleFolder/></span>
+            <span className="min-w-0">
+              <strong>{code}</strong>
+              <small>{items.length} {items.length === 1 ? "paper" : "papers"} · {first === last ? first : first + "–" + last}</small>
+            </span>
+            <ChevronRight className="ml-auto shrink-0" size={16}/>
+          </button>;
+        })}
+      </div>
+    </section>;
   }
 
   function resetSearch() {
@@ -845,12 +929,19 @@ export default function Home() {
   }
 
   return (
-    <div className="workspace">
+    <div className="workspace" onKeyDown={e => {
+      if (e.key === "Escape" && menuOpen) {
+        setMenuOpen(false);
+        document.querySelector<HTMLButtonElement>(".menu-toggle")?.focus();
+      }
+    }}>
+      <a className="skip-link" href="#content" onClick={e => {e.preventDefault(); document.getElementById("content")?.focus();}}>Skip to content</a>
       <aside className="sidebar">
         <div className="brand-row">
           <button type="button" className="brand" onClick={() => navigate("search")}>
             <span><BookOpen size={23} strokeWidth={2.2} /></span>Exam Search
           </button>
+          <QuickJump views={views} modules={availableModules} navigate={navigate} openModule={openModule}/>
           <button className="menu-toggle" aria-label="Toggle navigation" aria-expanded={menuOpen}
             aria-controls="app-navigation" onClick={() => setMenuOpen(!menuOpen)}>
             {menuOpen ? <X /> : <Menu />}
@@ -878,7 +969,8 @@ export default function Home() {
         </div>
       </aside>
 
-      <main className="workspace-main">
+      {menuOpen && <button className="nav-shade" aria-label="Close navigation" onClick={() => setMenuOpen(false)}/>}
+      <main className="workspace-main" id="content" tabIndex={-1}>
         {papersError && mainView !== "library" && (
           <div role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">
             {papersError} <button className="underline" onClick={retryPapers}>Retry</button>
@@ -891,9 +983,9 @@ export default function Home() {
             <header className="page-heading">
               <div>
                 <h1 id="search-title">Question search</h1>
-                <p>Find similar questions across past papers by topic or wording.</p>
+                <p>Search by topic, paste a question or browse a question number across years.</p>
               </div>
-              <button className="secondary-action" onClick={() => navigate("upload")}>
+              <button className="secondary-action" aria-label="Add a paper" title="Add a paper" onClick={() => navigate("upload")}>
                 <Plus size={17} /> Add a paper
               </button>
             </header>
@@ -953,6 +1045,7 @@ export default function Home() {
                     value={selectedYear}
                     onChange={(event) => {
                       setSelectedYear(event.target.value);
+                      if (!searchNumbers(event.target.value, "").includes(searchPosition)) setSearchPosition("");
                       setSelectedExam("");
                       setSearchResults([]);
                       setSearchMessage("");
@@ -985,6 +1078,7 @@ export default function Home() {
                     value={selectedExam}
                     onChange={(event) => {
                       setSelectedExam(event.target.value);
+                      if (!searchNumbers(selectedYear, event.target.value).includes(searchPosition)) setSearchPosition("");
                       setSearchResults([]);
                       setSearchMessage("");
                     }}
@@ -1005,7 +1099,7 @@ export default function Home() {
 
                 </div>
 
-                <QuestionNumberSelect numbers={questionNumbers(papers, selectedModule)}
+                <QuestionNumberSelect numbers={searchNumbers(selectedYear, selectedExam)}
                   value={searchPosition} disabled={searching} onChange={(value) => {
                     setSearchPosition(value);
                     setSearchResults([]);
@@ -1021,7 +1115,7 @@ export default function Home() {
                 <div className="mb-2 flex items-center justify-between gap-4">
 
                   <label htmlFor="search-query" className="text-sm font-medium text-[#334a44]">
-                    Question or concept{searchPosition && " (optional)"}
+                    Question or topic{searchPosition && " (optional)"}
                   </label>
 
                 </div>
@@ -1036,8 +1130,8 @@ export default function Home() {
                       event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  onChange={event => setSearchQuery(event.target.value)}
-                  placeholder="e.g. How does TCP handle packet loss?"
+                  onChange={event => { setSearchQuery(event.target.value); setSearchResults([]); setSearchMessage(""); }}
+                  placeholder={searchPosition ? "Leave blank to see all matching questions" : "Try a topic or paste the full exam question here…"}
                   className="min-h-24 w-full resize-y rounded-xl border border-[#cbd7d3] bg-[#ffffff] p-4 leading-7 text-[#142722] outline-none transition placeholder:text-[#576b66] focus:border-[#139073] focus:ring-1 focus:ring-[#139073]"
                 />
 
@@ -1048,6 +1142,7 @@ export default function Home() {
                   disabled={searching || (!selectedModule && !searchQuery)}>
                   <RotateCcw size={15} /> Reset
                 </button>
+                <span className="search-hint">{!selectedModule ? "Select a module to start" : !searchQuery.trim() && !searchPosition ? "Enter a topic or choose a question number" : "⌘ / Ctrl + Enter"}</span>
                 <button type="submit"
                   disabled={
                     searching ||
@@ -1067,7 +1162,7 @@ export default function Home() {
               </div>
 
               {searchMessage && (
-                <div className="mt-5 rounded-xl border border-[#dce4e1] bg-[#f3f7f6] px-4 py-3">
+                <div role="status" className="mt-5 rounded-xl border border-[#dce4e1] bg-[#f3f7f6] px-4 py-3">
                   <p className="text-sm text-[#576b66]">
                     {searchMessage}
                   </p>
@@ -1077,50 +1172,17 @@ export default function Home() {
             </form>
 
             {!loadingPapers && !papersError && !searchResults.length && !searching && !searchMessage && (
-              <section className="module-section">
-                {availableModules.length ? (
-                  <>
-                    <div className="flex items-center justify-between gap-3">
-                      <h2>Browse by module</h2>
-                      <button className="view-all" onClick={() => { clearLibraryFilters(); navigate("library"); }}>
-                        All papers <ArrowRight size={16} />
-                      </button>
-                    </div>
-                    <div className="module-grid">
-                      {availableModules.map(code => {
-                        const items = papers.filter(paper => paper.module === code);
-                        const years = items.map(paper => paper.year);
-                        const first = Math.min(...years);
-                        const last = Math.max(...years);
-                        return (
-                          <button key={code} className="module-link" onClick={() => {
-                            clearLibraryFilters();
-                            setLibraryModule(code);
-                            setOpenModules([code]);
-                            navigate("library");
-                          }}>
-                            <span className="folder-icon"><Folder size={21} /></span>
-                            <span className="min-w-0">
-                              <strong>{code}</strong>
-                              <small>{items.length} {items.length === 1 ? "paper" : "papers"} · {first === last ? first : `${first}–${last}`}</small>
-                            </span>
-                            <ChevronRight className="ml-auto shrink-0" size={16} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                ) : <button className="secondary-action" onClick={() => navigate("upload")}>Add your first PDF <ArrowRight size={16} /></button>}
-              </section>
+              availableModules.length ? moduleBrowser("library") :
+                <button className="secondary-action mt-5" onClick={() => navigate("upload")}>Add your first paper <ArrowRight size={16}/></button>
             )}
 
               {/* Search results */}
 
               {searchResults.length > 0 && (
 
-                <div className="mt-10 border-t border-[#dce4e1] pt-8">
+                <div className="mt-7">
 
-                  <div className="mb-5 flex items-end justify-between">
+                  <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
 
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#576b66]">
@@ -1132,7 +1194,7 @@ export default function Home() {
                       </h3>
                     </div>
 
-                    <span className="rounded-full border border-[#dce4e1] bg-[#f3f7f6] px-3 py-1.5 text-xs text-[#576b66]">
+                    <span role="status" className="rounded-full border border-[#dce4e1] bg-[#f3f7f6] px-3 py-1.5 text-xs text-[#576b66]">
                       {searchResults.length}{" "}
                       {searchResults.length === 1
                         ? "match"
@@ -1143,7 +1205,7 @@ export default function Home() {
 
                   <div className="space-y-4">
 
-                    {searchResults.map((result, index) => {
+                    {searchResults.slice(0, resultLimit).map((result, index) => {
                       const relevance = Math.max(
                         0,
                         Math.min(
@@ -1156,7 +1218,7 @@ export default function Home() {
 
                         <article
                           key={result.id}
-                          className="panel result-card"
+                          className="panel result-card" tabIndex={-1} id={`match-${index}`}
                         >
 
 
@@ -1191,6 +1253,7 @@ export default function Home() {
                           <p className="mt-5 whitespace-pre-line leading-7 text-[#334a44]">
                             {result.text}
                           </p>
+                          <FindNotes module={result.module} questions={[result]} />
 
                           <div className="mt-4 flex flex-wrap items-center gap-3">
                           {practiceButton([result], result.module, "Search results", "Practise question")}
@@ -1214,6 +1277,16 @@ export default function Home() {
                     })}
 
                   </div>
+                  {searchResults.length > batchSize && <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+                    <span role="status" className="text-sm text-[#52665f]">
+                      Showing {Math.min(resultLimit, searchResults.length)} of {searchResults.length} questions
+                    </span>
+                    {resultLimit < searchResults.length && <button className="secondary-action" onClick={() => {
+                      setResultLimit(resultLimit + batchSize);
+                      requestAnimationFrame(() => document.getElementById("match-" + resultLimit)?.focus());
+                    }}>Show {Math.min(batchSize, searchResults.length - resultLimit)} more</button>}
+                    <button className="view-all" onClick={() => document.getElementById("search-module")?.focus()}>Back to filters</button>
+                  </div>}
 
                 </div>
 
@@ -1245,7 +1318,7 @@ export default function Home() {
                 void handleLoadTrends();
               }}
             >
-              <label className="grid w-full gap-1.5 text-sm font-medium sm:w-56">
+              <label className="grid gap-1.5 text-sm font-medium">
                 Module
                 <select
                   value={trendModule}
@@ -1269,7 +1342,8 @@ export default function Home() {
                 <select className={selectStyle} value={trendExam} disabled={loadingTrends || !trendModule}
                   onChange={event => {
                     setTrendExam(event.target.value);
-                    setTrendPosition("");
+                    const next = modulePapers.filter(p => !event.target.value || p.exam === event.target.value);
+                    if (!questionNumbers(next, trendModule).includes(trendPosition)) setTrendPosition("");
                     clearTrends();
                   }}>
                   <option value="">All sessions</option>
@@ -1293,6 +1367,7 @@ export default function Home() {
               </button>
             </form>
 
+            {!trendModule && moduleBrowser("trends")}
             {(loadingTrends || trendMessage) && (
               <p role="status" className="mt-4 text-sm text-[#576b66]">
                 {loadingTrends ? `Analysing ${trendModule} past papers…` : trendMessage}
@@ -1305,8 +1380,8 @@ export default function Home() {
                   <strong className="font-semibold text-[#142722]">{trendData.module}{trendPosition && ` · Q${trendPosition}`}</strong>
                   {" · "}{trendData.questions_analysed} questions from {trendData.years_analysed}{" "}
                   {trendData.years_analysed === 1 ? "exam year" : "exam years"}
-                  {trendData.papers_years.length > 0 && (
-                    <> ({[...trendData.papers_years].sort((a, b) => a - b).join(", ")})</>
+                  {trendData.papers_years.length > 1 && (
+                    <> · {Math.min(...trendData.papers_years)}–{Math.max(...trendData.papers_years)}</>
                   )}
                 </p>
 
@@ -1369,6 +1444,7 @@ export default function Home() {
                             </summary>
                             <div className="border-t border-[#dce4e1] px-4 pb-4 pt-3 sm:px-6">
                               <TopicQuestionPositions questions={topic.questions} />
+                              <FindNotes module={trendData.module} topic={topic.topic} questions={topic.questions} />
                               {practiceButton(topic.questions, trendData.module, topic.topic, "Practise this topic")}
                               {[...topic.years].sort((a, b) => b - a).map((year) => (
                                 <div key={year} className="mt-3 first:mt-0">
@@ -1383,6 +1459,7 @@ export default function Home() {
                                           </a>
                                         </div>
                                         <p className="mt-2 whitespace-pre-line break-words text-sm leading-6 text-[#334a44]">{question.text}</p>
+                                        <FindNotes module={trendData.module} questions={[question]} />
                                       </li>
                                     ))}
                                   </ul>
@@ -1420,6 +1497,7 @@ export default function Home() {
                               <div key={question.id} className="min-w-0">
                                 <h3 className="text-sm font-semibold">{question.year} {question.exam} · Q{question.question_number}</h3>
                                 <p className="my-2 whitespace-pre-line break-words text-sm leading-6 text-[#334a44]">{question.text}</p>
+                                <FindNotes module={question.module} questions={[question]} />
                                 <a href={getPaperUrl(question.paper_id, question.page_number)} target="_blank" rel="noreferrer" className="text-sm font-medium text-[#087b62] underline underline-offset-4">
                                   Open PDF
                                 </a>
@@ -1442,7 +1520,7 @@ export default function Home() {
               Exam predictor
             </h1>
             <p className="mt-2 text-sm leading-6 text-[#576b66]">
-              Forecast recurring topics for the whole paper or a single question using earlier exams from the same session.
+              Estimate likely topics for a whole paper or a single question using earlier exams.
             </p>
 
             <form
@@ -1471,7 +1549,8 @@ export default function Home() {
                 <select required value={predictionExam} disabled={predicting || !predictionModule}
                   onChange={(event) => {
                     setPredictionExam(event.target.value);
-                    setPredictionPosition("");
+                    const next = papers.filter(p => p.exam === event.target.value && p.year < Number(predictionYear));
+                    if (!questionNumbers(next, predictionModule).includes(predictionPosition)) setPredictionPosition("");
                     clearPrediction();
                   }}
                   className="min-h-11 rounded-md border border-[#cbd7d3] bg-[#ffffff] px-3 text-base">
@@ -1485,7 +1564,8 @@ export default function Home() {
                   disabled={predicting}
                   onChange={(event) => {
                     setPredictionYear(event.target.value);
-                    setPredictionPosition("");
+                    const next = papers.filter(p => p.exam === predictionExam && p.year < Number(event.target.value));
+                    if (!questionNumbers(next, predictionModule).includes(predictionPosition)) setPredictionPosition("");
                     clearPrediction();
                   }}
                   className="min-h-11 w-full rounded-md border border-[#cbd7d3] bg-[#ffffff] px-3 text-base" />
@@ -1501,6 +1581,7 @@ export default function Home() {
               </button>
             </form>
 
+            {!predictionModule && moduleBrowser("predictor")}
             {(predicting || predictionError) && (
               <p role="status" className="mt-4 text-sm text-[#576b66]">
                 {predicting ? "Looking for recurring topics in earlier papers…" : predictionError}
@@ -1511,7 +1592,7 @@ export default function Home() {
               <div className="mt-6">
                 <h2 className="text-xl font-semibold">{prediction.module} · {predictionExam} {predictionYear}{predictionPosition && ` · Q${predictionPosition}`}</h2>
                 <p className="mt-1 text-sm text-[#576b66]">
-                  Based on {prediction.years_analysed} indexed {prediction.years_analysed === 1 ? "year" : "years"} ({[...prediction.papers_years].sort((a, b) => a - b).join(", ")}).
+                  Based on {prediction.papers_analysed} earlier papers across {prediction.years_analysed} indexed {prediction.years_analysed === 1 ? "year" : "years"}.
                 </p>
                 {prediction.years_analysed >= 3 && (
                   <>
@@ -1519,6 +1600,10 @@ export default function Home() {
                       <p className="mt-3 text-sm text-amber-900">
                         The previous year is missing from this selection. Historical scores cover one-year forecasts only.
                       </p>
+                    )}
+                    {!!(prediction.topics.length || prediction.outline?.some(section => section.topics.length)) && (
+                      <RevisionPlan module={prediction.module} session={predictionExam} year={predictionYear}
+                        position={predictionPosition} topics={prediction.topics} outline={prediction.outline} />
                     )}
                     {prediction.outline && prediction.outline.length > 0 && (
                       <PaperOutline sections={prediction.outline} year={Math.max(...prediction.papers_years)}
@@ -1528,6 +1613,7 @@ export default function Home() {
                         }} />
                     )}
                     <h2 className="mt-6">{predictionPosition ? `Q${predictionPosition}` : "Whole paper"} · Topic ranking</h2>
+                    <p className="mt-1 text-sm text-[#576b66]">Open a topic to find study pages in your module notes and practise past questions.</p>
                     <ForecastReview test={prediction.backtest} />
                   </>
                 )}
@@ -1571,6 +1657,7 @@ export default function Home() {
                                 Alternated with {topic.alternates_with} across the four latest consecutive exam years.
                               </p>
                             )}
+                            <FindNotes module={prediction.module} topic={topic.topic} questions={topic.questions} />
                             {practiceButton(topic.questions, prediction.module, topic.topic, "Practise this topic")}
                             {topic.styles.length > 0 && (
                               <p className="mt-2 text-sm text-[#576b66]">
@@ -1585,6 +1672,7 @@ export default function Home() {
                                     {question.year} {question.exam} · Q{question.question_number} PDF
                                   </a>
                                   <p className="mt-1 whitespace-pre-line break-words text-sm leading-6">{question.text}</p>
+                                  <FindNotes module={prediction.module} questions={[question]} />
                                 </li>
                               ))}
                             </ul>
@@ -1603,7 +1691,11 @@ export default function Home() {
             LIBRARY
         ===================================================== */}
 
-        {mainView === "practice" && <Practice api={API} questions={practiceQuestions} papers={papers} url={getPaperUrl} />}
+        {mainView === "study" && <StudyCentre selected={studyId} open={id => navigate("study", id)} library={() => navigate("notes")} />}
+        {mainView === "notes" && <NotesLibrary modules={availableModules}
+          study={id => navigate("study", id)} />}
+
+        {mainView === "practice" && <Practice browse={moduleBrowser} api={API} questions={practiceQuestions} papers={papers} url={getPaperUrl} />}
 
         {mainView === "library" && (
         <section aria-labelledby="library-title">
@@ -1645,7 +1737,10 @@ export default function Home() {
                     {label}
                     <select
                       value={value}
-                      onChange={(event) => setValue(event.target.value)}
+                      onChange={(event) => {
+                        setValue(event.target.value);
+                        if (label === "Module" && event.target.value) setOpenModules([event.target.value]);
+                      }}
                       className="w-full rounded-xl border border-[#cbd7d3] bg-[#ffffff] px-3 py-2.5 text-[#142722] focus-visible:outline-2 focus-visible:outline-[#087b62]"
                     >
                       <option value="">All {label.toLowerCase()}s</option>
@@ -1717,7 +1812,7 @@ export default function Home() {
               </p>
 
               <p className="mt-2 text-sm text-[#576b66]">
-                <button type="button" onClick={() => navigate("upload")} className="font-medium text-[#087b62] underline underline-offset-4">Add a PDF</button> to start your library.
+                <button type="button" onClick={() => navigate("upload")} className="font-medium text-[#087b62] underline underline-offset-4">Add a paper</button> to start your library.
               </p>
 
             </div>
@@ -1814,6 +1909,8 @@ export default function Home() {
                                 <p className="mt-2 break-all text-xs text-[#576b66]">
                                   {paper.original_filename}
                                 </p>
+                                {!paper.original_filename.toLowerCase().endsWith(".pdf") &&
+                                  <a className="text-sm underline" href={API + "/papers/" + paper.id + "/download"}>Download original</a>}
 
                               </div>
 
@@ -1881,7 +1978,7 @@ export default function Home() {
               </h1>
 
             <p className="mt-2 text-sm text-[#576b66]">
-              Add a PDF to make its questions searchable.
+              Upload a paper with numbered questions. Use Module notes to store other files.
             </p>
 
           </div>
@@ -2059,18 +2156,18 @@ export default function Home() {
               <span className="text-base font-medium">
                 {file
                   ? file.name
-                  : "Choose a PDF"}
+                  : "Choose a file"}
               </span>
 
               <span className="mt-2 text-sm text-[#576b66]">
                 {file
                   ? "File selected and ready to upload"
-                  : "Select a university past-paper PDF"}
+                  : "PDF, Word, PowerPoint, Excel, CSV, text or images · 50 MB maximum"}
               </span>
 
               <input
                 type="file"
-                accept=".pdf"
+                key={file ? "selected" : "empty"}
                 className="sr-only"
                 onChange={(event) => {
                   const selectedFile =
@@ -2104,7 +2201,7 @@ export default function Home() {
             </button>
 
             {message && (
-              <div className="mt-5 rounded-xl border border-[#dce4e1] bg-[#f3f7f6] px-4 py-3">
+              <div role="status" className="mt-5 rounded-xl border border-[#dce4e1] bg-[#f3f7f6] px-4 py-3">
                 <p className="text-sm text-[#576b66]">
                   {message}
                 </p>
